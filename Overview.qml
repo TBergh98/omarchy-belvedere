@@ -395,6 +395,8 @@ Item {
     root.dropTile = under && Model.canSwap(root.windowsByAddress[root.dragAddress], root.windowsByAddress[under]) ? under : ""
   }
 
+  function closeBoxOf(tile) { return Model.closeBox(tile, Style.space(24), Style.space(6)) }
+
   // The window drawn on top at a point: floating above tiled, then most recent.
   function tileAt(view, x, y, except) {
     var hit = null
@@ -533,18 +535,35 @@ Item {
 
           property string hoverAddress: ""
           property string hoverCard: ""
+          property bool hoverClose: false
           property string pressAddress: ""
+          property bool pressClose: false
           property real pressX: 0
           property real pressY: 0
 
           function tileAt(x, y) { return root.tileAt(panel.view, x, y, "") }
+          function onClose(address, x, y) {
+            var t = panel.view.tiles[address], b = t ? root.closeBoxOf(t) : null
+            return !!b && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h
+          }
+          function track(x, y) {
+            var card = Model.cardAt(panel.view.scene, x, y)
+            hoverAddress = tileAt(x, y)
+            hoverClose = onClose(hoverAddress, x, y)
+            hoverCard = card && card.key !== Model.MINIMIZED ? card.key : ""
+          }
+          // Closing a window moves others under a pointer that stays still.
+          Connections {
+            target: panel
+            function onViewChanged() { if (pointer.hoverAddress && !root.dragAddress) pointer.track(pointer.mouseX, pointer.mouseY) }
+          }
 
           // While a button is down the pointer stays with this surface, so a drag
           // onto another monitor arrives here with coordinates past the edge.
           onPositionChanged: function(mouse) {
             var x = mouse.x, y = mouse.y
             if (root.dragAddress) { root.dragTo(panel.view.x + x, panel.view.y + y); return }
-            if (pressed && pressAddress && Math.abs(x - pressX) + Math.abs(y - pressY) > Style.space(8)) {
+            if (pressed && pressAddress && !pressClose && Math.abs(x - pressX) + Math.abs(y - pressY) > Style.space(8)) {
               var t = panel.view.tiles[pressAddress]
               if (!t) return
               root.select(pressAddress, panel.view.name)
@@ -553,14 +572,13 @@ Item {
               root.dragTo(panel.view.x + x, panel.view.y + y)
               return
             }
-            var card = Model.cardAt(panel.view.scene, x, y)
-            hoverAddress = tileAt(x, y)
-            hoverCard = card && card.key !== Model.MINIMIZED ? card.key : ""
+            track(x, y)
             if (gate.moved(pointer, mouse) && hoverAddress) root.select(hoverAddress, panel.view.name)
           }
-          onExited: { hoverAddress = ""; hoverCard = "" }
+          onExited: { hoverAddress = ""; hoverCard = ""; hoverClose = false }
           onPressed: function(mouse) {
             pressAddress = mouse.button === Qt.LeftButton ? tileAt(mouse.x, mouse.y) : ""
+            pressClose = onClose(pressAddress, mouse.x, mouse.y)
             pressX = mouse.x
             pressY = mouse.y
           }
@@ -577,6 +595,10 @@ Item {
             if (mouse.button === Qt.MiddleButton) {
               if (address) root.closeWindow(address)
               else root.dropWorkspace(Model.cardAt(panel.view.scene, mouse.x, mouse.y))
+              return
+            }
+            if (pressClose) {
+              if (address === pressAddress && onClose(address, mouse.x, mouse.y)) root.closeWindow(address)
               return
             }
             // A drag cancelled with Escape ends here without its window.
@@ -688,6 +710,8 @@ Item {
             selected: root.dropTile === modelData || (root.selectedAddress === modelData && (lifted || root.selectedView === panel.view.name))
             dimmed: root.hits !== null && !root.hits[modelData]
             lifted: root.dragAddress === modelData && !!root.grab
+            closeBox: pointer.hoverAddress === modelData && root.dragAddress === "" ? root.closeBoxOf({ x: 0, y: 0, w: place.w, h: place.h }) : null
+            closeHovered: pointer.hoverClose
 
             x: lifted ? root.dragX - panel.view.x - root.grab.x * shrink : place.x
             y: lifted ? root.dragY - panel.view.y - root.grab.y * shrink : place.y

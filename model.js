@@ -487,6 +487,12 @@ function cardAt(sc, x, y) {
   }
   return null
 }
+// The close button in a tile's top right corner, or null on a tile too small to
+// leave room for clicking the window itself.
+function closeBox(tile, size, inset) {
+  if (tile.w < size * 2.5 || tile.h < size * 2) return null
+  return { x: tile.x + tile.w - size - inset, y: tile.y + inset, w: size, h: size }
+}
 function cardByKey(sc, key) { return sc.cards.filter(function(c) { return c.key === key })[0] || null }
 
 // The nearest tile in a direction: "left", "right", "up" or "down". Distance

@@ -17,6 +17,8 @@ Item {
   property bool dimmed: false
   property bool lifted: false
   property bool urgent: false
+  property var closeBox: null         // close button, in this tile's coordinates, or null
+  property bool closeHovered: false
 
   readonly property color fg: Commons.Color.menu.text
   readonly property color accent: Commons.Color.accent
@@ -129,6 +131,28 @@ Item {
       color: Util.alpha(tile.fg, 0.7)
       font.family: Style.font.menuFamily
       font.pixelSize: Style.font.bodySmall
+    }
+  }
+
+  // Overview handles the click, as it does for everything under the pointer.
+  Rectangle {
+    visible: tile.closeBox !== null
+    x: tile.closeBox ? tile.closeBox.x : 0
+    y: tile.closeBox ? tile.closeBox.y : 0
+    width: tile.closeBox ? tile.closeBox.w : 0
+    height: width
+    radius: Style.space(5)   // as the workspace numbers
+    color: Util.alpha(Util.mix(Commons.Color.background, tile.fg, tile.closeHovered ? 0.85 : 0.22), 0.95)
+    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+
+    Text {
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: "󰅖"
+      color: tile.closeHovered ? Commons.Color.background : Util.alpha(tile.fg, 0.8)
+      Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+      font.family: Style.font.menuFamily
+      font.pixelSize: Style.font.title
     }
   }
 

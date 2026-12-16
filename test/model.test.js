@@ -174,6 +174,10 @@ assert.equal(M.windowAt(moved, "0xa0").workspace, "12"); assert(M.hasWorkspace(m
 assert.equal(M.windowAt(moved, "0xa0").x, 1536); checkScene(M.scene(moved, opts, H))
 assert.equal(M.windowAt(M.applyMove(data, "0xa2", M.specialTarget(M.MINIMIZED)), "0xa2").origin, 2)
 
+// The close button stays in the corner, and off tiles too small for it
+same(M.closeBox({ x: 100, y: 50, w: 200, h: 120 }, 26, 5), { x: 269, y: 55, w: 26, h: 26 })
+assert.equal(M.closeBox({ x: 0, y: 0, w: 60, h: 120 }, 26, 5), null); assert.equal(M.closeBox({ x: 0, y: 0, w: 200, h: 50 }, 26, 5), null)
+
 // Navigation
 assert.equal(M.neighbour(sc, "0xa0", "right"), "0xa1"); assert.equal(M.neighbour(sc, "0xa1", "left"), "0xa0")
 assert.equal(M.neighbour(sc, "0xa0", "down"), "0xa4"); assert.equal(M.neighbour(sc, "0xa0", "left"), "0xa0")

@@ -39,7 +39,7 @@ if file then file:close(); dofile(belvedere) end
 
 Click a window to go to it, or a workspace to open it. Drag a window onto another
 workspace to move it there, or onto a window in the same workspace to swap the two.
-Middle-click closes a window. Click the background or press `Esc` to leave.
+To close a window, point at it and click the ✕ in its corner, or middle-click it. Click the background or press `Esc` to leave.
 
 The shortcuts are mostly Omarchy's own, applied to the selected window:
 
