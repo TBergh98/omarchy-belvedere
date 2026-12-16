@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "tbergh.belvedere",
+  "name": "Belvedere: window overview",
+  "version": "1.0.0",
+  "author": "tbergh",
+  "license": "MIT",
+  "description": "See every open window grouped by workspace, like Mission Control. Search, jump, or drag windows between workspaces and monitors.",
+  "kinds": [
+    "overlay",
+    "service"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "overlay": "Overview.qml",
+    "service": "Snapshots.qml"
+  }
+}

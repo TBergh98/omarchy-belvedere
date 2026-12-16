@@ -1,0 +1,514 @@
+.pragma library
+
+// What the overview shows and which Hyprland commands it sends, as plain
+// functions over hyprctl's JSON. Nothing here touches QML, so test/ runs it.
+
+var SLOTS = 10
+var MINIMIZED = "special:minimized"
+var SCRATCHPAD = "special:scratchpad"
+var CONSOLE = "special:qconsole"
+var ORIGIN_TAG = /^omarchy-minimized-from-([1-9][0-9]*)\*?$/
+
+// ---------------------------------------------------------------- numbering
+
+// Connector -> block of ten workspaces, from Omarchy's state file (see
+// default/hypr/monitor-workspaces.lua).
+function parseBlocks(text) {
+  var out = {}
+  String(text || "").split("\n").forEach(function(line) {
+    var f = line.split("\t")
+    if (f.length >= 3 && f[1] !== "" && /^\d+$/.test(f[0])) out[f[1]] = parseInt(f[0], 10)
+  })
+  return out
+}
+
+// Scratchpad, console and the like, as opposed to a workspace with a name.
+function isSpecial(name) { return /^special(:|$)/.test(name) }
+// A workspace's identity on screen. Named ones have no number, so id is -1.
+function keyOf(id, name) { return id > 0 ? "ws:" + id : isSpecial(name) ? name : "name:" + name }
+
+function blockOf(id) { return Math.floor((id - 1) / SLOTS) }
+function slotOf(id) { return (id - 1) % SLOTS + 1 }
+
+function monitorLabel(mon) {
+  if (/^(eDP|LVDS|DSI)/.test(mon.name)) return ""
+  var model = String(mon.model || "")
+  return model && !/^0x/i.test(model) ? model : mon.name
+}
+
+// ------------------------------------------------------------------ reading
+
+// raw: { monitors, workspaces, clients } as hyprctl prints them.
+function read(raw, blocks) {
+  var monitors = (raw.monitors || []).filter(function(m) { return !m.disabled }).map(function(m) {
+    var turned = m.transform % 2 === 1
+    var scale = m.scale || 1
+    var r = m.reserved || [0, 0, 0, 0]
+    var active = m.activeWorkspace && m.activeWorkspace.id > 0 ? m.activeWorkspace.id : -1
+    return {
+      id: m.id, name: m.name, label: monitorLabel(m), focused: !!m.focused, active: active,
+      activeName: m.activeWorkspace && m.activeWorkspace.name ? String(m.activeWorkspace.name) : "",
+      special: m.specialWorkspace && m.specialWorkspace.name ? m.specialWorkspace.name : "",
+      block: blocks[m.name] !== undefined ? blocks[m.name] : (active > 0 ? blockOf(active) : 0),
+      x: m.x + r[0], y: m.y + r[1],
+      w: Math.max(1, (turned ? m.height : m.width) / scale - r[0] - r[2]),
+      h: Math.max(1, (turned ? m.width : m.height) / scale - r[1] - r[3])
+    }
+  })
+  monitors.sort(function(a, b) { return a.block - b.block || a.x - b.x })
+
+  var workspaces = (raw.workspaces || []).filter(function(w) { return w.name && !isSpecial(w.name) }).map(function(w) {
+    return { id: w.id > 0 ? w.id : -1, name: String(w.name), monitor: w.monitor }
+  })
+  monitors.forEach(function(m) {
+    if (m.active > 0 && !workspaces.some(function(w) { return w.id === m.active }))
+      workspaces.push({ id: m.active, name: String(m.active), monitor: m.name })
+  })
+
+  var windows = (raw.clients || []).filter(function(c) {
+    return c.mapped && validAddress(c.address) && c.workspace && c.workspace.name
+  }).map(function(c) {
+    var origin = 0
+    ;(c.tags || []).forEach(function(t) { var m = ORIGIN_TAG.exec(t); if (m) origin = parseInt(m[1], 10) })
+    var at = c.at || [0, 0], size = c.size || [16, 9]
+    return {
+      address: c.address, cls: String(c["class"] || c.initialClass || ""), title: String(c.title || c.initialTitle || ""),
+      workspace: String(c.workspace.name), // Special and named workspaces carry no number.
+      workspaceId: c.workspace.id > 0 ? c.workspace.id : -1, monitorId: c.monitor,
+      x: at[0], y: at[1], w: Math.max(1, size[0]), h: Math.max(1, size[1]),
+      floating: !!c.floating, fullscreen: c.fullscreen || 0, tabs: (c.grouped || []).length,
+      tags: c.tags || [], origin: origin,
+      focus: typeof c.focusHistoryID === "number" && c.focusHistoryID >= 0 ? c.focusHistoryID : 9999
+    }
+  })
+  return { monitors: monitors, workspaces: workspaces, windows: windows }
+}
+
+function focusedMonitor(data) {
+  return data.monitors.filter(function(m) { return m.focused })[0] || data.monitors[0] || null
+}
+function monitorNamed(data, name) {
+  return data.monitors.filter(function(m) { return m.name === name })[0] || null
+}
+function windowAt(data, address) {
+  return data.windows.filter(function(w) { return w.address === address })[0] || null
+}
+function hasWorkspace(data, id) {
+  return data.workspaces.some(function(w) { return w.id === id })
+}
+function windowsOn(data, name) {
+  return data.windows.filter(function(w) { return w.workspace === name })
+}
+
+// Whether a monitor is on one of its own workspaces with no window on any. It
+// then shows as being on its first, whichever empty one it was left on.
+function isBare(data, mon) {
+  return mon.active > 0 && blockOf(mon.active) === mon.block && !data.workspaces.some(function(w) {
+    return w.monitor === mon.name && blockOf(w.id) === mon.block && windowsOn(data, w.name).length > 0
+  })
+}
+function shownActive(data, mon) { return isBare(data, mon) ? mon.block * SLOTS + 1 : mon.active }
+
+// The highest slot a monitor shows. Hyprland forgets empty workspaces, so added
+// is how far the user has asked for them.
+function topSlot(data, mon, added) {
+  var asked = Math.min(SLOTS, added || 0)
+  if (isBare(data, mon)) return Math.max(1, asked)
+  return data.workspaces.reduce(function(top, w) {
+    return w.monitor === mon.name && blockOf(w.id) === mon.block ? Math.max(top, slotOf(w.id)) : top
+  }, asked)
+}
+
+// ------------------------------------------------------------------ targets
+//
+// A target is somewhere a window can go: { key, name, id, monitor }. key is the
+// card's identity on screen (see keyOf), name what Hyprland calls the workspace.
+
+function workspaceTarget(data, id) {
+  var ws = data.workspaces.filter(function(w) { return w.id === id })[0]
+  var mon = ws ? monitorNamed(data, ws.monitor)
+    : data.monitors.filter(function(m) { return m.block === blockOf(id) })[0]
+  if (!mon || !(id > 0)) return null
+  return { key: "ws:" + id, name: ws ? ws.name : String(id), id: id, monitor: mon.name }
+}
+function namedTarget(data, name) {
+  var ws = data.workspaces.filter(function(w) { return w.id < 0 && w.name === name })[0]
+  return ws ? { key: keyOf(-1, name), name: name, id: -1, monitor: ws.monitor } : null
+}
+function specialTarget(name) { return { key: name, name: name, id: -1, monitor: "" } }
+
+// Where a window is now.
+function currentTarget(data, win) {
+  return win.workspaceId > 0 ? workspaceTarget(data, win.workspaceId)
+    : isSpecial(win.workspace) ? specialTarget(win.workspace) : namedTarget(data, win.workspace)
+}
+
+// The workspace showing on a monitor, the focused one unless named.
+function hereTarget(data, monitor) {
+  var mon = (monitor && monitorNamed(data, monitor)) || focusedMonitor(data)
+  if (!mon) return null
+  return mon.active > 0 ? workspaceTarget(data, shownActive(data, mon)) : namedTarget(data, mon.activeName)
+}
+
+// Where a window comes back to from a special workspace.
+function homeTarget(data, win, monitor) {
+  return (win.workspace === MINIMIZED && win.origin ? workspaceTarget(data, win.origin) : null) || hereTarget(data, monitor)
+}
+
+// The monitor a minimized window belongs to: the one it goes back to.
+function minimizedOn(data, win) {
+  var home = win.origin ? workspaceTarget(data, win.origin) : null
+  var mon = data.monitors.filter(function(m) { return m.id === win.monitorId })[0] || focusedMonitor(data)
+  return home ? home.monitor : mon ? mon.name : ""
+}
+
+// ----------------------------------------------------------------- commands
+
+function validAddress(a) { return /^0x[0-9a-f]+$/i.test(String(a || "")) }
+function validName(n) { return /^[A-Za-z0-9:._ -]+$/.test(String(n || "")) }
+
+function named(n) { return isSpecial(n) ? n : "name:" + n }
+function quoted(s) { return "\"" + s + "\"" }
+function windowArg(address) { return "window = " + quoted("address:" + address) }
+
+// Moves a window without following it. Minimizing leaves the tag Omarchy's own
+// minimize does, so its dock and commands know where the window came from.
+function moveCommands(data, win, target) {
+  if (!win || !target || !validAddress(win.address) || !validName(target.name)) return []
+  if (target.monitor && !validName(target.monitor)) return []
+  var out = [], w = windowArg(win.address)
+  win.tags.forEach(function(t) {
+    var m = ORIGIN_TAG.exec(t)
+    if (m) out.push("hl.dsp.window.tag({ tag = " + quoted("-omarchy-minimized-from-" + m[1]) + ", " + w + " })")
+  })
+  if (target.name === MINIMIZED) {
+    var here = hereTarget(data)
+    var from = target.origin || (win.workspaceId > 0 ? win.workspaceId : here ? here.id : 0)
+    if (from > 0) out.push("hl.dsp.window.tag({ tag = " + quoted("+omarchy-minimized-from-" + from) + ", " + w + " })")
+  }
+  // A numbered workspace goes by its id, any other by its name.
+  var dest = target.id > 0 ? String(target.id) : named(target.name)
+  out.push("hl.dsp.window.move({ workspace = " + quoted(dest) + ", follow = false, " + w + " })")
+  // Hyprland opens a new workspace on the focused monitor.
+  if (isMissing(data, target))
+    out.push("hl.dsp.workspace.move({ workspace = " + quoted(dest) + ", monitor = " + quoted(target.monitor) + " })")
+  // Bring a bare monitor to its first workspace, or the window would land out
+  // of sight. Focusing it would also carry the pointer along.
+  var mon = target.id > 0 ? monitorNamed(data, target.monitor) : null
+  if (mon && revealed(data, mon, target))
+    out.push("function() hl.get_monitor(" + quoted(mon.name) + "):set_workspace(" + quoted(dest) + ") end")
+  return out
+}
+// Whether Hyprland has yet to create the target, or has forgotten it.
+function isMissing(data, target) {
+  return target.monitor !== "" && !data.workspaces.some(function(w) { return keyOf(w.id, w.name) === keyOf(target.id, target.name) })
+}
+function revealed(data, mon, target) {
+  return mon.name === target.monitor && mon.active !== target.id && isBare(data, mon) && shownActive(data, mon) === target.id
+}
+
+function focusCommands(win) {
+  if (!win || !validAddress(win.address)) return []
+  var w = windowArg(win.address)
+  var out = ["hl.dsp.focus({ " + w + " })"]
+  if (win.floating) out.push("hl.dsp.window.alter_zorder({ mode = \"top\", " + w + " })")
+  return out
+}
+
+function closeCommands(win) {
+  return win && validAddress(win.address) ? ["hl.dsp.window.close({ " + windowArg(win.address) + " })"] : []
+}
+
+// Trades the places of two windows.
+function swapCommands(win, other) {
+  if (!win || !other || !validAddress(win.address) || !validAddress(other.address)) return []
+  return ["hl.dsp.window.swap({ target = " + quoted("address:" + other.address) + ", " + windowArg(win.address) + " })"]
+}
+
+// Only within a workspace, and not a floating window with a tiled one.
+function canSwap(win, other) {
+  return !!win && !!other && win !== other && !isSpecial(win.workspace) && win.workspace === other.workspace && win.floating === other.floating
+}
+
+function applySwap(data, a, b) {
+  var one = windowAt(data, a), two = windowAt(data, b)
+  function at(w, place) {
+    var next = {}
+    for (var k in w) next[k] = w[k]
+    next.x = place.x; next.y = place.y; next.w = place.w; next.h = place.h
+    return next
+  }
+  return { monitors: data.monitors, workspaces: data.workspaces, windows: data.windows.map(function(w) {
+    return w === one ? at(w, two) : w === two ? at(w, one) : w
+  }) }
+}
+
+function visitCommands(data, target) {
+  if (!target || !validName(target.name)) return []
+  if (target.id > 0) {
+    var mon = monitorNamed(data, target.monitor)
+    if (!mon || !validName(mon.name)) return []
+    return blockOf(target.id) === mon.block
+      ? ["o.workspaces.focus(" + slotOf(target.id) + ", " + quoted(mon.name) + ")"]
+      : ["hl.dsp.focus({ workspace = " + quoted(String(target.id)) + " })"]
+  }
+  if (target.name === MINIMIZED) return []
+  if (!isSpecial(target.name)) return ["hl.dsp.focus({ workspace = " + quoted(named(target.name)) + " })"]
+  // It opens on the focused monitor, so go to the one it was picked on.
+  var shown = (target.view && monitorNamed(data, target.view)) || focusedMonitor(data)
+  var out = shown && !shown.focused && validName(shown.name) ? ["hl.dsp.focus({ monitor = " + quoted(shown.name) + " })"] : []
+  if (!shown || shown.special !== target.name) out.push("hl.dsp.workspace.toggle_special(" + quoted(target.name.replace(/^special:/, "")) + ")")
+  return out
+}
+
+// The data as it will be once the move lands, so the picture changes at once.
+function applyMove(data, address, target) {
+  var out = { monitors: data.monitors, workspaces: data.workspaces.slice(), windows: data.windows.slice() }
+  if (isMissing(data, target))
+    out.workspaces.push({ id: target.id, name: target.name, monitor: target.monitor })
+  out.monitors = data.monitors.map(function(m) {
+    if (!(target.id > 0) || !revealed(data, m, target)) return m
+    out.workspaces = out.workspaces.filter(function(w) { return w.id !== m.active })
+    var next = {}
+    for (var k in m) next[k] = m[k]
+    next.active = target.id
+    return next
+  })
+  out.windows = data.windows.map(function(w) {
+    if (w.address !== address) return w
+    var next = {}
+    for (var k in w) next[k] = w[k]
+    next.workspace = target.name
+    next.workspaceId = target.id
+    next.origin = target.name !== MINIMIZED ? 0 : target.origin || (w.workspaceId > 0 ? w.workspaceId : w.origin)
+    var mon = target.monitor ? monitorNamed(data, target.monitor) : null
+    var old = data.monitors.filter(function(m) { return m.id === w.monitorId })[0]
+    if (mon && old && mon !== old) { next.x += mon.x - old.x; next.y += mon.y - old.y; next.monitorId = mon.id }
+    return next
+  })
+  return out
+}
+
+// ----------------------------------------------------------------- geometry
+
+function covered(a, b) {
+  var w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
+  var h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
+  return w > 0 && h > 0 ? w * h / (a.w * a.h) : 0
+}
+
+// Windows in rows of one height, as large as fit. Used where the real places
+// would hide a window behind another.
+function rows(windows, box, gap) {
+  function pack(h) {
+    var out = [], row = [], x = 0, y = 0
+    function flush() {
+      var shift = (box.w - (x - gap)) / 2
+      row.forEach(function(r) { r.x += shift })
+      row = []; x = 0; y += h + gap
+    }
+    windows.forEach(function(w) {
+      var tw = Math.min(box.w, Math.max(0.3, Math.min(4, w.w / w.h)) * h)
+      if (row.length && x + tw > box.w) flush()
+      var r = { x: x, y: y, w: tw, h: h }
+      row.push(r); out.push(r); x += tw + gap
+    })
+    if (row.length) flush()
+    return { rects: out, height: y - gap }
+  }
+  if (!windows.length) return []
+  var lo = 1, hi = box.h
+  for (var i = 0; i < 20; i++) {
+    var mid = (lo + hi) / 2
+    if (pack(mid).height <= box.h) lo = mid
+    else hi = mid
+  }
+  var best = pack(lo), dy = (box.h - best.height) / 2
+  return best.rects.map(function(r) { return { x: box.x + r.x, y: box.y + r.y + dy, w: r.w, h: r.h } })
+}
+
+// Windows where they really are, scaled into the box. Scrolled columns reach
+// past the monitor, so the scale takes in everything, up to the point where
+// rows show them larger.
+function places(windows, mon, box, gap) {
+  if (!windows.length) return []
+  for (var i = 0; i < windows.length; i++)
+    for (var j = 0; j < windows.length; j++)
+      if (i !== j && covered(windows[i], windows[j]) > 0.6) return rows(windows, box, gap)
+  var l = mon.x, t = mon.y, r = mon.x + mon.w, b = mon.y + mon.h
+  windows.forEach(function(w) {
+    l = Math.min(l, w.x); t = Math.min(t, w.y); r = Math.max(r, w.x + w.w); b = Math.max(b, w.y + w.h)
+  })
+  if (r - l > mon.w * 1.4) return rows(windows, box, gap)
+  var s = Math.min(box.w / (r - l), box.h / (b - t))
+  var ox = box.x + (box.w - (r - l) * s) / 2, oy = box.y + (box.h - (b - t) * s) / 2
+  return windows.map(function(w) { return { x: ox + (w.x - l) * s, y: oy + (w.y - t) * s, w: w.w * s, h: w.h * s } })
+}
+
+function byPlace(a, b) { return a.x - b.x || a.y - b.y || (a.address < b.address ? -1 : 1) }
+
+// What the overview shows on one monitor, in that monitor's coordinates: its
+// workspaces, and the tray. The scratchpad and the console belong to no
+// monitor, so they are on every one.
+// o: { x, y, width, height, gap, pad, header, tray, trayHeader, plus }
+// name: the monitor. added: the slot up to which the user asked for empty
+// workspaces there, if any (see topSlot).
+// Returns { cards, tiles }. A card is a target with a rectangle.
+function scene(data, o, name, added) {
+  var out = { cards: [], tiles: [] }
+  var mon = monitorNamed(data, name)
+  if (!mon) return out
+  var trayTop = o.y + o.height - o.tray
+  var areaH = trayTop - o.gap - o.y
+
+  var entries = data.workspaces.filter(function(w) { return w.monitor === mon.name })
+    .sort(function(a, b) { return (blockOf(a.id) !== mon.block) - (blockOf(b.id) !== mon.block) || a.id - b.id || (a.name < b.name ? -1 : 1) })
+    .map(function(w) { return { id: w.id, ws: w } })
+  var top = topSlot(data, mon, added), active = keyOf(shownActive(data, mon), mon.activeName), own = []
+  for (var s = 1; s <= top; s++) {
+    var id = mon.block * SLOTS + s
+    var known = entries.filter(function(e) { return e.id === id })[0]
+    if (known) own.push(known)
+    else if (!hasWorkspace(data, id)) own.push({ id: id, ws: null })
+  }
+  entries = own.concat(entries.filter(function(e) { return blockOf(e.id) !== mon.block }))
+  var next = mon.block * SLOTS + top + 1
+  if (top < SLOTS && !data.workspaces.some(function(w) { return w.id === next && w.monitor !== mon.name }))
+    entries.push({ id: next, ws: null, plus: true })
+
+  // Cards of one height, in centred rows.
+  function pack(h) {
+    var w = (h - o.header - o.pad) * mon.w / mon.h + 2 * o.pad
+    var ok = w <= o.width, x = 0, y = 0, row = [], cards = []
+    w = Math.min(w, o.width)
+    function flush() {
+      row.forEach(function(c) { c.x += (o.width - (x - o.gap)) / 2 })
+      row = []; x = 0
+    }
+    entries.forEach(function(e) {
+      var cw = e.plus ? Math.min(o.plus, w) : w
+      if (x > 0 && x + cw > o.width) {
+        if (e.plus) ok = false // Smaller cards beat a "+" alone on a row.
+        flush()
+        y += h + o.gap
+      }
+      var c = { entry: e, x: x, y: y, w: cw, h: h }
+      row.push(c); cards.push(c)
+      x += cw + o.gap
+    })
+    flush()
+    return { cards: cards, height: y + h, ok: ok }
+  }
+  var lo = o.header + o.pad + 8, hi = Math.max(lo, areaH * 0.6)
+  for (var i = 0; i < 24; i++) {
+    var mid = (lo + hi) / 2, p = pack(mid)
+    if (p.ok && p.height <= areaH) lo = mid
+    else hi = mid
+  }
+  var best = pack(Math.floor(lo)), dy = o.y + Math.max(0, (areaH - best.height) / 2)
+
+  best.cards.forEach(function(c) {
+    var id = c.entry.id, ws = c.entry.ws, key = keyOf(id, ws ? ws.name : "")
+    var front = !c.entry.plus && active === key
+    var card = {
+      key: key, name: ws ? ws.name : String(id), id: id, monitor: mon.name, view: mon.name,
+      kind: c.entry.plus ? "plus" : "workspace", label: blockOf(id) === mon.block ? String(slotOf(id)) : ws.name,
+      active: front, here: front && mon.focused,
+      x: c.x + o.x, y: c.y + dy, w: c.w, h: c.h, count: 0
+    }
+    if (ws) {
+      var wins = windowsOn(data, ws.name).sort(byPlace)
+      card.count = wins.length
+      var box = { x: card.x + o.pad, y: card.y + o.header, w: card.w - 2 * o.pad, h: card.h - o.header - o.pad }
+      addTiles(out, wins, places(wins, mon, box, o.pad), card)
+    }
+    out.cards.push(card)
+  })
+
+  // The tray: minimized, scratchpad, console, and any other special workspace
+  // that holds a window.
+  var names = [MINIMIZED, SCRATCHPAD, CONSOLE]
+  data.windows.forEach(function(w) {
+    if (isSpecial(w.workspace) && names.indexOf(w.workspace) < 0) names.push(w.workspace)
+  })
+  var held = names.map(function(n) { return trayWindows(data, n, mon.name) })
+  var weights = held.map(function(wins) { return 1 + 0.7 * Math.min(6, wins.length) })
+  var total = weights.reduce(function(a, b) { return a + b }, 0)
+  var usable = o.width - o.gap * (names.length - 1), x = o.x
+  names.forEach(function(n, i) {
+    var wins = held[i], w = usable * weights[i] / total
+    var card = {
+      key: n, name: n, id: -1, monitor: "", view: mon.name, kind: "tray",
+      label: n.replace(/^special:/, ""), active: false, here: false,
+      x: x, y: trayTop, w: w, h: o.tray, count: wins.length
+    }
+    // Minimizing onto a monitor makes it the one the window returns to.
+    if (n === MINIMIZED) card.origin = Math.max(0, shownActive(data, mon))
+    var box = { x: x + o.pad, y: trayTop + o.trayHeader, w: w - 2 * o.pad, h: o.tray - o.trayHeader - o.pad }
+    if (wins.length) addTiles(out, wins, rows(wins, box, o.pad), card)
+    out.cards.push(card)
+    x += w + o.gap
+  })
+  return out
+}
+
+function trayWindows(data, name, monitor) {
+  return windowsOn(data, name).filter(function(w) {
+    return name !== MINIMIZED || minimizedOn(data, w) === monitor
+  }).sort(function(a, b) { return a.focus - b.focus })
+}
+
+// Where dropping a window on a card sends it, or null if it is there already.
+// A minimized window stays minimized on another monitor, so only its way back
+// changes; on its own monitor it keeps the workspace it came from.
+function dropTarget(data, win, card) {
+  if (card.key !== MINIMIZED) return card.name === win.workspace ? null : card
+  var from = currentTarget(data, win)
+  var monitor = win.workspace === MINIMIZED ? minimizedOn(data, win) : from ? from.monitor : ""
+  if (monitor !== card.view) return card
+  return win.workspace === MINIMIZED ? null : specialTarget(MINIMIZED)
+}
+
+function addTiles(out, wins, rects, card) {
+  wins.forEach(function(w, i) {
+    var r = rects[i]
+    out.tiles.push({ address: w.address, card: card.key, win: w, x: r.x, y: r.y, w: r.w, h: r.h })
+  })
+}
+
+function trayCount(data) {
+  return data.windows.filter(function(w) { return isSpecial(w.workspace) }).length
+}
+
+function cardAt(sc, x, y) {
+  for (var i = sc.cards.length - 1; i >= 0; i--) {
+    var c = sc.cards[i]
+    if (x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h) return c
+  }
+  return null
+}
+function cardByKey(sc, key) { return sc.cards.filter(function(c) { return c.key === key })[0] || null }
+
+// The nearest tile in a direction: "left", "right", "up" or "down". Distance
+// off the axis weighs more, so a press goes straight before it goes far.
+function neighbour(sc, address, dir) {
+  var from = sc.tiles.filter(function(t) { return t.address === address })[0]
+  if (!from) return sc.tiles.length ? sc.tiles[0].address : ""
+  var cx = from.x + from.w / 2, cy = from.y + from.h / 2, best = address, bestD = Infinity
+  sc.tiles.forEach(function(t) {
+    if (t === from) return
+    var dx = t.x + t.w / 2 - cx, dy = t.y + t.h / 2 - cy
+    var along = dir === "left" ? -dx : dir === "right" ? dx : dir === "up" ? -dy : dy
+    var off = Math.abs(dir === "left" || dir === "right" ? dy : dx)
+    if (along <= 1) return
+    // Left and right stay on the row.
+    if ((dir === "left" || dir === "right") && off >= (from.h + t.h) / 2) return
+    var d = along + off * 2.5
+    if (d < bestD) { bestD = d; best = t.address }
+  })
+  return best
+}
+
+function recent(windows) {
+  return windows.slice().sort(function(a, b) { return a.focus - b.focus })[0] || null
+}

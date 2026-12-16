@@ -1,0 +1,12 @@
+{
+  "search": "Scrivi per cercare una finestra",
+  "window": "Finestra",
+  "empty": "Vuoto",
+  "none": "Nessuna",
+  "drop": "Rilascia qui",
+  "from": "da %1",
+  "tray.minimized": "Minimizzate",
+  "tray.scratchpad": "Scratchpad",
+  "tray.qconsole": "Console",
+  "hints": "Invio vai  ·  Super+W chiudi  ·  Super+Maiusc+frecce scambia  ·  Super+Ctrl+Maiusc+←→ cambia workspace  ·  Super+M minimizza  ·  Super+Alt+S scratchpad  ·  Super+Z annulla"
+}

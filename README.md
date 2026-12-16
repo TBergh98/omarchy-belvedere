@@ -1,0 +1,131 @@
+# Belvedere: window overview for Omarchy
+
+Belvedere is a plugin for [Omarchy](https://omarchy.org) that shows every open window on one
+screen, grouped by Hyprland workspace, much like Mission Control on macOS. Search for
+a window, jump to it, or drag it to another workspace or monitor.
+
+![Belvedere on Omarchy: the overview opens, windows are dragged between Hyprland workspaces, and a search jumps to one](preview.gif)
+
+- Each monitor shows its own workspaces. Windows can be dragged across monitors.
+- The tray at the bottom holds minimized windows, the scratchpad and the console.
+- Start typing to find a window by title, app or workspace.
+- It follows your Omarchy theme and language (English and Italian so far).
+
+![Window search: typing "git" keeps lazygit, GitHub and a git log lit and dims the rest](docs/search.webp)
+
+## Install
+
+Made and tested on Omarchy 4.6.1 with Hyprland 0.57.2. Older versions are untested.
+There is nothing else to install.
+
+**1.** Add the plugin:
+
+```bash
+omarchy plugin add https://github.com/TBergh98/omarchy-belvedere.git --enable
+```
+
+**2.** Add this to the end of `~/.config/hypr/bindings.lua`. It sets up the
+shortcut, the touchpad gesture and the blur:
+
+```lua
+local belvedere = os.getenv("HOME") .. "/.config/omarchy/plugins/tbergh.belvedere/hyprland.lua"
+local file = io.open(belvedere)
+if file then file:close(); dofile(belvedere) end
+```
+
+**3.** Press `Super + E`, or swipe up with four fingers.
+
+## Using it
+
+Click a window to go to it, or a workspace to open it. Drag a window onto another
+workspace to move it there, or onto a window in the same workspace to swap the two.
+Middle-click closes a window. Click the background or press `Esc` to leave.
+
+The shortcuts are mostly Omarchy's own, applied to the selected window:
+
+| Keys | Action |
+| --- | --- |
+| Arrows | Select another window |
+| `Enter` | Go to the selected window or workspace |
+| `Super + W` or `Super + Q` | Close the window, or remove an empty workspace added with **+** |
+| `Super + Shift + arrows` | Swap with the window in that direction |
+| `Super + Ctrl + Shift + ←` / `→` | Move to the previous or next workspace |
+| `Super + Ctrl + Shift + ↑` / `↓` | Move to the monitor above or below |
+| `Super + 1` … `0` | Go to a workspace |
+| `Super + Shift + 1` … `0` | Move the window to a workspace |
+| `Super + M` | Minimize, or bring back |
+| `Super + S` | Open the scratchpad |
+| `Super + Alt + S` | Send to the scratchpad, or bring back |
+| `Super` + the key above `Tab` | Open the console; add `Shift` to send the window there |
+| `Super + Z` | Undo the last move or swap |
+
+In Omarchy, `Super + Ctrl + Shift + ←` / `→` moves a window to another monitor.
+Here it goes one workspace at a time, and carries on to the next monitor after the
+last one.
+
+## Changing the shortcut
+
+Add this below the lines from step 2, with the key you want. `dont_inhibit` lets the
+same key close the overview too.
+
+```lua
+hl.unbind("SUPER + E")
+o.bind("SUPER + G", "Window overview", "omarchy-shell shell toggle tbergh.belvedere", { dont_inhibit = true })
+```
+
+## Questions
+
+### Does it work with several monitors?
+
+Yes. Each monitor shows its own workspaces, and you can drag a window from one monitor
+to another.
+
+### Does it work on Hyprland without Omarchy?
+
+No. It runs inside the Omarchy shell and uses its theme, translations and workspace
+numbering.
+
+### Does it show minimized windows and the scratchpad?
+
+Yes, in the tray at the bottom. Drag a window in or out, or use the shortcuts above.
+
+### Why is a window's picture sometimes out of date?
+
+Hyprland can't capture a window that is scrolled off screen or behind another tab. For
+those, the plugin shows the picture it took when the window last had focus.
+
+### Does it save or send pictures of my windows?
+
+No. They stay in memory, and the plugin makes no network requests.
+
+### Why did an update change nothing?
+
+The shell may still be running the old code. Run `omarchy restart shell`.
+
+## Update and remove
+
+```bash
+omarchy plugin update tbergh.belvedere
+omarchy plugin remove tbergh.belvedere
+```
+
+After removing it, also delete the lines you added to `bindings.lua`.
+
+## Development
+
+`model.js` works out what to draw and which commands to send, and `match.js` does the
+search. Both are plain JavaScript, so their tests only need Node:
+
+```bash
+node test/model.test.js
+```
+
+To add a language, copy `i18n/en.json` to your language code (such as `de.json`) and
+translate the values.
+
+## Credits
+
+The search (`match.js`) and part of the window pictures (`Snapshots.qml`) come from
+[omarchy-overview](https://github.com/dbarke/omarchy-overview) by Daniel Barke.
+
+[MIT license](LICENSE)

@@ -1,0 +1,12 @@
+{
+  "search": "Type to find a window",
+  "window": "Window",
+  "empty": "Empty",
+  "none": "None",
+  "drop": "Drop here",
+  "from": "from %1",
+  "tray.minimized": "Minimized",
+  "tray.scratchpad": "Scratchpad",
+  "tray.qconsole": "Console",
+  "hints": "Enter go  ·  Super+W close  ·  Super+Shift+arrows swap  ·  Super+Ctrl+Shift+←→ change workspace  ·  Super+M minimize  ·  Super+Alt+S scratchpad  ·  Super+Z undo"
+}
