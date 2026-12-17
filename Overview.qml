@@ -132,6 +132,11 @@ Item {
     if (root.shell) root.shell.hide("tbergh.belvedere")
   }
 
+  HotCorner {
+    id: hotCorner
+    onPushed: if (!root.dragAddress && root.shell) root.shell.toggle("tbergh.belvedere", "{}")
+  }
+
   // ------------------------------------------------------------------- data
 
   FileView {
@@ -492,6 +497,15 @@ Item {
         if (shown) { gate.reset(); Qt.callLater(function() { search.forceActiveFocus() }) }
       }
       ShortcutInhibitor { window: panel; enabled: panel.shown && panel.main }
+
+      // Outside the stage, which starts short of the edges.
+      HotCorner.Spot {
+        owner: hotCorner
+        live: panel.shown && hotCorner.corner !== ""
+        x: hotCorner.atLeft ? 0 : parent.width - width
+        y: hotCorner.atTop ? 0 : parent.height - height
+        z: 1
+      }
 
       Item {
         id: stage

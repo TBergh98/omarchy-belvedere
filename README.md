@@ -4,8 +4,9 @@ Belvedere is a plugin for [Omarchy](https://omarchy.org) that shows every open w
 screen, grouped by Hyprland workspace, much like Mission Control on macOS. Search for
 a window, jump to it, or drag it to another workspace or monitor.
 
-![Belvedere on Omarchy: the overview opens, windows are dragged between Hyprland workspaces, and a search jumps to one](preview.gif)
+![Belvedere on Omarchy, with the mouse: the bottom-left corner opens the overview, one window swaps places with its neighbour, another moves to a different Hyprland workspace, a minimized one comes back, and a search jumps to a window](docs/mouse.gif)
 
+- Open it with the mouse, the keyboard or the touchpad.
 - Each monitor shows its own workspaces. Windows can be dragged across monitors.
 - The tray at the bottom holds minimized windows, the scratchpad and the console.
 - Start typing to find a window by title, app or workspace.
@@ -33,7 +34,18 @@ local file = io.open(belvedere)
 if file then file:close(); dofile(belvedere) end
 ```
 
-**3.** Press `Super + E`, or swipe up with four fingers.
+**3.** Push the mouse into the bottom-left corner of the screen.
+
+## Opening it
+
+| With | Do this |
+| --- | --- |
+| Mouse | Push the pointer into the bottom-left corner and leave it there for a moment |
+| Keyboard | Press `Super + E` |
+| Touchpad | Swipe up with four fingers |
+
+Each of them closes it too. The corner works on every monitor and does nothing
+while a window is full screen. You can [move it or turn it off](#changing-the-corner).
 
 ## Using it
 
@@ -42,6 +54,8 @@ workspace to move it there, or onto a window in the same workspace to swap the t
 To close a window, point at it and click the ✕ in its corner, or middle-click it. Click the background or press `Esc` to leave.
 
 The shortcuts are mostly Omarchy's own, applied to the selected window:
+
+![The same from the keyboard: Super + E opens the overview, then shortcuts swap, move, undo, close and minimize windows](docs/keyboard.gif)
 
 | Keys | Action |
 | --- | --- |
@@ -72,6 +86,17 @@ same key close the overview too.
 hl.unbind("SUPER + E")
 o.bind("SUPER + G", "Window overview", "omarchy-shell shell toggle tbergh.belvedere", { dont_inhibit = true })
 ```
+
+## Changing the corner
+
+In `~/.config/omarchy/shell.json`, find the plugin's entry under `plugins` and add
+`hotCorner`. It takes effect when you save:
+
+```json
+{ "id": "tbergh.belvedere", "hotCorner": "bottom-right" }
+```
+
+It can be `bottom-left` (the default), `bottom-right`, `top-left`, `top-right` or `off`.
 
 ## Questions
 
