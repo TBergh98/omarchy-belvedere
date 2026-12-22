@@ -204,6 +204,10 @@ assert(y3[0] === y3[1] && y3[2] > y3[0], "the third workspace is on a second row
 assert.equal(wsOf(walk(three, "0xa13", "left")), "11"); same(["left left", "left left left"].map(w => wsOf(walk(three, "0xa13", w))), ["3", "2"], "to the + first")
 assert.equal(wsOf(walk(three, "0xa2", "right")), "3", "the + is still there going right")
 assert.equal(wsOf(walk(three, "0xa2", "right right")), "11"); assert.equal(wsOf(walk(three, "0xa11", "down up")), "11")
+// The tray is a row like any other, empty or not
+assert(walk(three, "0xa13", "down").card.startsWith("special:")); assert.equal(wsOf(walk(three, "0xa13", "down up")), "13")
+same(["", " right", " right right"].map(w => walk(three, "0xa1", "down" + w).card), [M.MINIMIZED, M.SCRATCHPAD, M.CONSOLE])
+assert.equal(M.step(three, spot(three, "0xa13"), "down", { "0xa13": 1 }), null, "a search leaves the empty tray out")
 // Right from the end of a row: the next monitor, or else the "+", and no further
 assert.equal(wsOf(walk(three, "0xa12", "right")), "14"); assert.equal(M.step(three, walk(three, "0xa12", "right"), "right", null), null)
 assert.equal(wsOf(walk(three, "0xa13", "right")), "14")
@@ -219,7 +223,7 @@ const at = o => o.view + "|" + o.card + "|" + o.address, ways = ["left", "right"
 const everything = views => views.flatMap(v => v.scene.cards.flatMap(c => {
   const tiles = v.scene.tiles.filter(t => t.card === c.key)
   return tiles.length ? tiles.map(t => ({ view: v.name, card: c.key, address: t.address }))
-    : c.kind === "tray" ? [] : [{ view: v.name, card: c.key, address: "" }]
+    : [{ view: v.name, card: c.key, address: "" }]
 }))
 const order = (views, o) => views.find(v => v.name === o.view).scene.cards.findIndex(c => c.key === o.card)
 const checkArrows = (views, what) => {

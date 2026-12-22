@@ -71,7 +71,7 @@ Rectangle {
     Text {
       textFormat: Text.PlainText
       text: card.glyph
-      color: card.dropping ? card.accent : Util.alpha(card.fg, 0.8)
+      color: card.dropping || card.selected ? card.accent : Util.alpha(card.fg, 0.8)
       font.family: Style.font.menuFamily
       font.pixelSize: Style.font.title
     }
@@ -80,7 +80,7 @@ Rectangle {
       text: card.title
       width: Math.min(implicitWidth, card.width - Style.space(40))
       elide: Text.ElideRight
-      color: card.dropping ? card.accent : Util.alpha(card.fg, 0.8)
+      color: card.dropping || card.selected ? card.accent : Util.alpha(card.fg, 0.8)
       font.family: Style.font.menuFamily
       font.pixelSize: Style.font.body
       font.bold: true

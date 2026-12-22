@@ -75,6 +75,7 @@ The shortcuts are mostly Omarchy's own, applied to the selected window:
 
 At the end of a row, `→` goes on to the next monitor, or to the **+** if there is none.
 `←` goes to a workspace on the row above, if one is further left, then to the next monitor.
+`↓` from the last row reaches the tray, where `Enter` opens the scratchpad or the console.
 
 In Omarchy, `Super + Ctrl + Shift + ←` / `→` moves a window to another monitor.
 Here it goes one workspace at a time, and carries on to the next monitor after the

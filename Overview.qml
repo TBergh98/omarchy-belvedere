@@ -233,8 +233,8 @@ Item {
     root.selectedAddress = w ? w.address : ""
   }
 
-  // To the next window that way, or to an empty workspace or "+", on to the
-  // next monitor after the last. Skips what the search has dimmed.
+  // To the next window that way, or to an empty card or "+", on to the next
+  // monitor after the last. Skips what the search has dimmed.
   function nav(dir) {
     var to = Model.step(root.views, { view: root.selectedView, card: root.selectedCard, address: root.selectedAddress }, dir, root.hits)
     if (!to) return

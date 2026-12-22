@@ -573,7 +573,7 @@ function step(views, from, dir, lit) {
       card.tiles = v.scene.tiles.filter(function(t) {
         return t.card === c.key && (!lit || lit[t.address] || here && t.address === from.address)
       }).map(shift)
-      if (card.tiles.length || here || !lit && c.count === 0 && c.kind !== "tray") cards.push(card)
+      if (card.tiles.length || here || !lit && c.count === 0) cards.push(card)
     })
   })
   function result(card, tile) { return { view: card.view, card: card.key, address: tile ? tile.address : "" } }
