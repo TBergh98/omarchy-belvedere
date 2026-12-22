@@ -327,19 +327,27 @@ function rows(windows, box, gap) {
   return best.rects.map(function(r) { return { x: box.x + r.x, y: box.y + r.y + dy, w: r.w, h: r.h } })
 }
 
-// Windows where they really are, scaled into the box. Scrolled columns reach
-// past the monitor, so the scale takes in everything, up to the point where
-// rows show them larger.
-function places(windows, mon, box, gap) {
-  if (!windows.length) return []
-  for (var i = 0; i < windows.length; i++)
-    for (var j = 0; j < windows.length; j++)
-      if (i !== j && covered(windows[i], windows[j]) > 0.6) return rows(windows, box, gap)
+// The rectangle around the monitor and its windows: scrolled columns reach past.
+function extent(windows, mon) {
   var l = mon.x, t = mon.y, r = mon.x + mon.w, b = mon.y + mon.h
   windows.forEach(function(w) {
     l = Math.min(l, w.x); t = Math.min(t, w.y); r = Math.max(r, w.x + w.w); b = Math.max(b, w.y + w.h)
   })
-  if (r - l > mon.w * 1.4) return rows(windows, box, gap)
+  return { l: l, t: t, r: r, b: b }
+}
+
+// Whether windows show better in rows than where they are: some hide others, or
+// they scroll so far that the scale would leave them tiny.
+function crowded(windows, mon) {
+  var e = extent(windows, mon)
+  return e.r - e.l > mon.w * 1.4 || windows.some(function(a) {
+    return windows.some(function(b) { return a !== b && covered(a, b) > 0.6 })
+  })
+}
+
+// Windows where they really are, scaled into the box.
+function places(windows, mon, box) {
+  var e = extent(windows, mon), l = e.l, t = e.t, r = e.r, b = e.b
   var s = Math.min(box.w / (r - l), box.h / (b - t))
   var ox = box.x + (box.w - (r - l) * s) / 2, oy = box.y + (box.h - (b - t) * s) / 2
   return windows.map(function(w) { return { x: ox + (w.x - l) * s, y: oy + (w.y - t) * s, w: w.w * s, h: w.h * s } })
@@ -353,7 +361,8 @@ function byPlace(a, b) { return a.x - b.x || a.y - b.y || (a.address < b.address
 // o: { x, y, width, height, gap, pad, header, tray, trayHeader, plus }
 // name: the monitor. added: the slot up to which the user asked for empty
 // workspaces there, if any (see topSlot).
-// Returns { cards, tiles }. A card is a target with a rectangle.
+// Returns { cards, tiles }. A card is a target with a rectangle; a listed one
+// shows its windows in rows, in order, and not where they are.
 function scene(data, o, name, added) {
   var out = { cards: [], tiles: [] }
   var mon = monitorNamed(data, name)
@@ -420,7 +429,8 @@ function scene(data, o, name, added) {
       var wins = windowsOn(data, ws.name).sort(byPlace)
       card.count = wins.length
       var box = { x: card.x + o.pad, y: card.y + o.header, w: card.w - 2 * o.pad, h: card.h - o.header - o.pad }
-      addTiles(out, wins, places(wins, mon, box, o.pad), card)
+      card.listed = crowded(wins, mon)
+      addTiles(out, wins, card.listed ? rows(wins, box, o.pad) : places(wins, mon, box), card)
     }
     out.cards.push(card)
   })
@@ -440,7 +450,7 @@ function scene(data, o, name, added) {
     var card = {
       key: n, name: n, id: -1, monitor: "", view: mon.name, kind: "tray",
       label: n.replace(/^special:/, ""), active: false, here: false,
-      x: x, y: trayTop, w: w, h: o.tray, count: wins.length
+      x: x, y: trayTop, w: w, h: o.tray, count: wins.length, listed: true
     }
     // Minimizing onto a monitor makes it the one the window returns to.
     if (n === MINIMIZED) card.origin = Math.max(0, shownActive(data, mon))
@@ -495,24 +505,128 @@ function closeBox(tile, size, inset) {
 }
 function cardByKey(sc, key) { return sc.cards.filter(function(c) { return c.key === key })[0] || null }
 
-// The nearest tile in a direction: "left", "right", "up" or "down". Distance
-// off the axis weighs more, so a press goes straight before it goes far.
-function neighbour(sc, address, dir) {
-  var from = sc.tiles.filter(function(t) { return t.address === address })[0]
-  if (!from) return sc.tiles.length ? sc.tiles[0].address : ""
-  var cx = from.x + from.w / 2, cy = from.y + from.h / 2, best = address, bestD = Infinity
-  sc.tiles.forEach(function(t) {
-    if (t === from) return
-    var dx = t.x + t.w / 2 - cx, dy = t.y + t.h / 2 - cy
-    var along = dir === "left" ? -dx : dir === "right" ? dx : dir === "up" ? -dy : dy
-    var off = Math.abs(dir === "left" || dir === "right" ? dy : dx)
-    if (along <= 1) return
-    // Left and right stay on the row.
-    if ((dir === "left" || dir === "right") && off >= (from.h + t.h) / 2) return
-    var d = along + off * 2.5
-    if (d < bestD) { bestD = d; best = t.address }
-  })
+// ------------------------------------------------------------------- arrows
+//
+// dir is "left", "right", "up" or "down", and anything with x, y, w and h can be
+// compared. Distance off the axis weighs more, so a press goes straight before
+// it goes far.
+
+function sideways(dir) { return dir === "left" || dir === "right" }
+function sign(dir) { return dir === "left" || dir === "up" ? -1 : 1 }
+function mid(r) { return { x: r.x + r.w / 2, y: r.y + r.h / 2 } }
+function along(a, b, dir) { return sign(dir) * (sideways(dir) ? mid(b).x - mid(a).x : mid(b).y - mid(a).y) }
+function off(a, b, dir) { return Math.abs(sideways(dir) ? mid(b).y - mid(a).y : mid(b).x - mid(a).x) }
+function distance(a, b, dir) { return along(a, b, dir) + off(a, b, dir) * 2.5 }
+// How far b reaches past a.
+function past(a, b, dir) {
+  return dir === "left" ? a.x - b.x : dir === "right" ? b.x + b.w - a.x - a.w : dir === "up" ? a.y - b.y : b.y + b.h - a.y - a.h
+}
+function least(list, cost) {
+  var best = null, bestD = Infinity
+  list.forEach(function(r) { var d = cost(r); if (d < bestD) { bestD = d; best = r } })
   return best
+}
+
+// The next of list from a, on the same row or column.
+function straight(a, list, dir) {
+  return least(list.filter(function(b) {
+    return b !== a && along(a, b, dir) > 1 && off(a, b, dir) < (sideways(dir) ? a.h + b.h : a.w + b.w) / 2
+  }), function(b) { return distance(a, b, dir) })
+}
+// Straight on, or else to whatever reaches further that way. A listed one goes
+// on from the end of a row to the start of the next.
+function onward(a, list, dir, listed) {
+  var next = straight(a, list, dir)
+  if (next) return next
+  if (listed && sideways(dir)) return list[list.indexOf(a) + sign(dir)] || null
+  return least(list.filter(function(b) {
+    return b !== a && along(a, b, dir) > 1 && past(a, b, dir) > 1
+  }), function(b) { return distance(a, b, dir) })
+}
+
+// The monitors that way, nearest first.
+function monitorsToward(views, name, dir) {
+  function rect(v) { return { x: v.x, y: v.y, w: v.width, h: v.height, name: v.name } }
+  var home = views.filter(function(v) { return v.name === name }).map(rect)[0]
+  if (!home) return []
+  return views.map(rect).filter(function(s) { return along(home, s, dir) > 1 })
+    .sort(function(a, b) { return distance(home, a, dir) - distance(home, b, dir) })
+    .map(function(s) { return s.name })
+}
+
+// Where an arrow key leads from the selection: { view, card, address }, with no
+// address on an empty card, or null at the outer edge. It goes window by window
+// inside a card, then card by card, then to the next monitor, so there is a way
+// on for as long as anything lies in that direction.
+// views: what each monitor shows, { name, x, y, width, height, scene }.
+// from: { view, card, address }. lit: addresses the search leaves, or null.
+function step(views, from, dir, lit) {
+  var side = sideways(dir), back = sign(dir) < 0
+
+  // Everything that can be selected, in layout coordinates.
+  var cards = []
+  views.forEach(function(v) {
+    function shift(r) { return { x: v.x + r.x, y: v.y + r.y, w: r.w, h: r.h, address: r.address || "" } }
+    v.scene.cards.forEach(function(c) {
+      var card = shift(c), here = v.name === from.view && c.key === from.card
+      card.view = v.name; card.key = c.key; card.kind = c.kind; card.listed = !!c.listed
+      card.tiles = v.scene.tiles.filter(function(t) {
+        return t.card === c.key && (!lit || lit[t.address] || here && t.address === from.address)
+      }).map(shift)
+      if (card.tiles.length || here || !lit && c.count === 0 && c.kind !== "tray") cards.push(card)
+    })
+  })
+  function result(card, tile) { return { view: card.view, card: card.key, address: tile ? tile.address : "" } }
+  var card = cards.filter(function(c) { return c.view === from.view && c.key === from.card })[0]
+  if (!card) return cards.length ? result(cards[0], cards[0].tiles[0]) : null
+  var at = card.tiles.filter(function(t) { return t.address === from.address })[0] || card
+
+  // Into a card by its nearest side, to the window closest to where that is.
+  function enter(to) {
+    if (side && to.listed) return result(to, to.tiles[back ? to.tiles.length - 1 : 0])
+    var c = mid(at)
+    var x = Math.max(to.x, Math.min(to.x + to.w, c.x)), y = Math.max(to.y, Math.min(to.y + to.h, c.y))
+    if (side) x = back ? to.x + to.w : to.x
+    else y = back ? to.y + to.h : to.y
+    return result(to, least(to.tiles, function(t) {
+      var gap = Math.hypot(Math.max(t.x - x, 0, x - t.x - t.w), Math.max(t.y - y, 0, y - t.y - t.h))
+      return gap + Math.hypot(mid(t).x - x, mid(t).y - y) / 1000 // Breaks ties.
+    }))
+  }
+  // The closest row, then the card most in line with the window.
+  function row(list) {
+    return least(list, function(c) { return Math.abs(along(card, c, dir)) * 1000 + off(at, c, dir) })
+  }
+  function ahead(c) { return along(card, c, dir) > 1 }
+
+  var tile = at === card ? null : onward(at, card.tiles, dir, card.listed)
+  if (tile) return result(card, tile)
+
+  var tray = card.kind === "tray"
+  var mine = cards.filter(function(c) { return c.view === card.view })
+  var next
+  if (side) {
+    // The workspaces and the "+", or the tray. Left may climb to a row above,
+    // but holding a key never goes back on the numbers.
+    var alike = mine.filter(function(c) { return (c.kind === "tray") === tray })
+    next = straight(card, alike, dir) || (back ? onward(card, alike.slice(0, alike.indexOf(card)), dir) : null)
+  } else next = row(mine.filter(ahead))
+  if (next) return enter(next)
+
+  // Sideways, to the near end of the next monitor: its "+" or its first
+  // workspace, whichever row that is on. From tray to tray, if it holds any.
+  var names = monitorsToward(views, card.view, dir)
+  for (var i = 0; i < names.length; i++) {
+    var there = cards.filter(function(c) { return c.view === names[i] })
+    if (!there.length) continue
+    if (!side) return enter(row(there.filter(ahead)) || row(there))
+    var some = there.filter(function(c) { return (c.kind === "tray") === tray })
+    if (!some.length) some = there
+    return enter(some[back ? some.length - 1 : 0])
+  }
+  // With no monitor further right, the "+" is the last stop, on any row.
+  var plus = dir === "right" && !tray && card.kind !== "plus" ? mine.filter(function(c) { return c.kind === "plus" })[0] : null
+  return plus ? enter(plus) : null
 }
 
 function recent(windows) {

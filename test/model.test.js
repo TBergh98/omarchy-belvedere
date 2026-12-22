@@ -178,10 +178,111 @@ assert.equal(M.windowAt(M.applyMove(data, "0xa2", M.specialTarget(M.MINIMIZED)),
 same(M.closeBox({ x: 100, y: 50, w: 200, h: 120 }, 26, 5), { x: 269, y: 55, w: 26, h: 26 })
 assert.equal(M.closeBox({ x: 0, y: 0, w: 60, h: 120 }, 26, 5), null); assert.equal(M.closeBox({ x: 0, y: 0, w: 200, h: 50 }, 26, 5), null)
 
-// Navigation
-assert.equal(M.neighbour(sc, "0xa0", "right"), "0xa1"); assert.equal(M.neighbour(sc, "0xa1", "left"), "0xa0")
-assert.equal(M.neighbour(sc, "0xa0", "down"), "0xa4"); assert.equal(M.neighbour(sc, "0xa0", "left"), "0xa0")
-assert.equal(M.neighbour(sc, "gone", "left"), sc.tiles[0].address)
+// Arrows. Two monitors side by side, the left one smaller and set lower.
+const desk = (left, right, clients, trayH = 64) => {
+  const r = raw(clients || []), ids = [...Array(left).keys()].map(i => i + 1).concat([...Array(right).keys()].map(i => i + 11))
+  r.monitors[1].y = 302
+  r.workspaces = ids.map(i => ({ id: i, name: String(i), monitor: i > 10 ? H : E }))
+  if (!clients) r.clients = ids.map(i => client(i, i, i > 10 ? { at: [1546, 40], size: [1900, 1030] } : { at: [10, 342], size: [1516, 814] }))
+  const d = M.read(r, blocks)
+  return [[E, 0, 302, 1536, 864], [H, 1536, 0, 1920, 1080]].map(([name, x, y, width, height]) => ({ name, x, y, width, height,
+    scene: M.scene(d, { x: 36, y: 74, width: width - 72, height: height - 122, gap: 16, pad: 8, header: 32, tray: trayH, trayHeader: 28, plus: 90 }, name) }))
+}
+const spot = (views, address) => {
+  for (const v of views) for (const t of v.scene.tiles) if (t.address === address) return { view: v.name, card: t.card, address }
+}
+const walk = (views, address, dirs, lit = null) => dirs.split(" ").reduce((at, d) => {
+  const to = M.step(views, at, d, lit)
+  assert(to, `stuck going ${d} from ${JSON.stringify(at)}`)
+  return to
+}, spot(views, address))
+const wsOf = at => at.card.replace("ws:", "")
+
+// 1 and 2 on the first row, 3 centred below them
+const three = desk(2, 3), y3 = [11, 12, 13].map(i => M.cardByKey(three[1].scene, "ws:" + i).y)
+assert(y3[0] === y3[1] && y3[2] > y3[0], "the third workspace is on a second row")
+assert.equal(wsOf(walk(three, "0xa13", "left")), "11"); same(["left left", "left left left"].map(w => wsOf(walk(three, "0xa13", w))), ["3", "2"], "to the + first")
+assert.equal(wsOf(walk(three, "0xa2", "right")), "3", "the + is still there going right")
+assert.equal(wsOf(walk(three, "0xa2", "right right")), "11"); assert.equal(wsOf(walk(three, "0xa11", "down up")), "11")
+// Right from the end of a row: the next monitor, or else the "+", and no further
+assert.equal(wsOf(walk(three, "0xa12", "right")), "14"); assert.equal(M.step(three, walk(three, "0xa12", "right"), "right", null), null)
+assert.equal(wsOf(walk(three, "0xa13", "right")), "14")
+const solo = desk(0, 3).slice(1), four = desk(2, 4)
+assert.equal(wsOf(walk(solo, "0xa12", "right")), "14", "with one monitor too"); assert.equal(M.step(solo, spot(solo, "0xa11"), "left", null), null)
+const x4 = i => M.cardByKey(four[1].scene, "ws:" + i)
+assert(x4(13).y > x4(11).y && x4(13).x < x4(11).x, "the + makes the second row reach further left")
+assert.equal(walk(four, "0xa11", "left").view, E, "1 leaves the monitor and does not drop to 3"); assert.equal(walk(four, "0xa13", "left").view, E)
+
+// Whatever the number of workspaces: sideways always gets to the other monitor,
+// holding a key ends, and everything can be reached
+const at = o => o.view + "|" + o.card + "|" + o.address, ways = ["left", "right", "up", "down"]
+const everything = views => views.flatMap(v => v.scene.cards.flatMap(c => {
+  const tiles = v.scene.tiles.filter(t => t.card === c.key)
+  return tiles.length ? tiles.map(t => ({ view: v.name, card: c.key, address: t.address }))
+    : c.kind === "tray" ? [] : [{ view: v.name, card: c.key, address: "" }]
+}))
+const order = (views, o) => views.find(v => v.name === o.view).scene.cards.findIndex(c => c.key === o.card)
+const checkArrows = (views, what) => {
+  const all = everything(views)
+  for (const from of all) {
+    for (const dir of ways) {
+      let here = from, n = 0
+      for (let to; (to = M.step(views, here, dir, null)); here = to) {
+        assert(++n < 200, `${what}: ${dir} from ${at(from)} never ends`)
+        const gone = order(views, to) - order(views, here)
+        if (to.view === here.view) assert(dir === "left" ? gone <= 0 : dir === "right" ? gone >= 0 : true, `${what}: ${dir} goes back from ${at(here)} to ${at(to)}`)
+      }
+      if (dir === "left") assert.equal(here.view, E, `${what}: ${at(from)} gets to the left monitor`)
+      if (dir === "right") assert.equal(here.view, H, `${what}: ${at(from)} gets to the right monitor`)
+    }
+    const seen = new Set([at(from)]), todo = [from]
+    while (todo.length) for (const dir of ways) {
+      const to = M.step(views, todo[0], dir, null)
+      if (to && !seen.has(at(to))) { seen.add(at(to)); todo.push(to) }
+      if (dir === "down") todo.shift()
+    }
+    all.forEach(o => assert(seen.has(at(o)), `${what}: ${at(o)} within reach of ${at(from)}`))
+  }
+}
+for (let l = 1; l <= 10; l++) for (let r = 1; r <= 10; r++) checkArrows(desk(l, r), `${l} and ${r} workspaces`)
+
+// Tiling, scrolling and floating windows, and the tray
+const box = (n, ws, x, y, w, h, o) => client(n, ws, Object.assign({ at: [x, y], size: [w, h] }, o))
+const tiled = [box(0, 11, 1546, 40, 940, 1030), box(1, 11, 2496, 40, 940, 510), box(2, 11, 2496, 560, 940, 510), box(3, 12, 1546, 40, 1900, 1030)]
+const mosaic = desk(1, 2, tiled)
+assert.equal(walk(mosaic, "0xa2", "left").address, "0xa0"); assert.equal(walk(mosaic, "0xa1", "down").address, "0xa2")
+assert.equal(wsOf(walk(mosaic, "0xa1", "right")), "12"); same(["left", "left left"].map(w => wsOf(walk(mosaic, "0xa0", w))), ["2", "1"])
+const columns = [0, 1, 2, 3, 4, 5, 6].map(i => box(i, 11, 1546 + (i - 3) * 950, 40, 940, 1030)), strip = desk(1, 2, columns)
+const col = columns.map(c => c.address), stripRows = new Set(strip[1].scene.tiles.map(t => Math.round(t.y)))
+assert(stripRows.size > 1, "scrolled columns wrap onto rows")
+for (let i = 1; i < 7; i++) {
+  assert.equal(walk(strip, col[i - 1], "right").address, col[i], "columns in order"); assert.equal(walk(strip, col[i], "left").address, col[i - 1])
+}
+assert.equal(wsOf(walk(strip, col[6], "right")), "12"); assert.equal(walk(strip, col[6], "right left").address, col[6])
+const afloat = [box(0, 11, 1600, 700, 400, 300), box(1, 11, 2900, 60, 400, 300), box(2, 12, 2900, 700, 400, 300), box(3, 1, 20, 1000, 300, 150), box(4, 1, 100, 340, 900, 700)]
+  .map(c => Object.assign(c, { floating: true }))
+assert.equal(walk(desk(1, 2, afloat), "0xa1", "left").address, "0xa0"); assert.equal(wsOf(walk(desk(1, 2, afloat), "0xa2", "left")), "11")
+const held = [client(20, "special:minimized", { tags: ["omarchy-minimized-from-1"] }), client(21, "special:minimized", { tags: ["omarchy-minimized-from-11"] }), client(22, "special:scratchpad")]
+for (const [what, list] of [["tiling", tiled], ["scrolling", columns], ["floating", afloat]]) {
+  checkArrows(desk(1, 2, list), what); checkArrows(desk(3, 3, list.concat(held), 132), what + " with a tray")
+}
+let dice = 7; const roll = n => (dice = dice * 48271 % 2147483647) % n
+for (let i = 0; i < 60; i++) {
+  const list = [...Array(1 + roll(9)).keys()].map(n => { const ws = roll(2) ? 1 + roll(3) : 11 + roll(4), w = 200 + roll(900), h = 150 + roll(600)
+    return box(n, ws, (ws > 10 ? 1536 : 0) + roll(1536 - w), (ws > 10 ? 30 : 332) + roll(834 - h), w, h, { floating: true }) })
+  checkArrows(desk(3, 4, list.concat(held), 132), "scattered windows " + i)
+}
+
+// The outer edge, a search, and a selection that is gone
+assert.equal(M.step(three, spot(three, "0xa1"), "left", null), null)
+assert.equal(wsOf(walk(three, "0xa13", "left", { "0xa1": 1, "0xa13": 1 })), "1", "a search skips what it dims")
+assert.equal(M.step(three, spot(three, "0xa13"), "right", { "0xa13": 1 }), null)
+assert.equal(M.step(three, { view: "", card: "", address: "" }, "left", null).address, "0xa1")
+
+// Trading places goes by the same rules; other monitors by where they are
+const listed = strip[1].scene.tiles
+assert.equal(M.onward(listed[3], listed, "right", true).address, col[4]); assert.equal(M.onward(listed[6], listed, "right", true), null)
+same(M.monitorsToward(three, H, "left"), [E]); same(M.monitorsToward(three, H, "right"), []); same(M.monitorsToward(three, E, "up"), [H])
 
 // Search
 const hits = S.filter([{ title: "<img src=x>", app: "Zen", workspace: "1", focus: 1 }, { title: "notes", app: "Plain", workspace: "2", focus: 0 }], "img")

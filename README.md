@@ -59,7 +59,7 @@ The shortcuts are mostly Omarchy's own, applied to the selected window:
 
 | Keys | Action |
 | --- | --- |
-| Arrows | Select another window |
+| Arrows, with or without `Super` | Select another window, on to the next workspace and monitor |
 | `Enter` | Go to the selected window or workspace |
 | `Super + W` or `Super + Q` | Close the window, or remove an empty workspace added with **+** |
 | `Super + Shift + arrows` | Swap with the window in that direction |
@@ -72,6 +72,9 @@ The shortcuts are mostly Omarchy's own, applied to the selected window:
 | `Super + Alt + S` | Send to the scratchpad, or bring back |
 | `Super` + the key above `Tab` | Open the console; add `Shift` to send the window there |
 | `Super + Z` | Undo the last move or swap |
+
+At the end of a row, `→` goes on to the next monitor, or to the **+** if there is none.
+`←` goes to a workspace on the row above, if one is further left, then to the next monitor.
 
 In Omarchy, `Super + Ctrl + Shift + ←` / `→` moves a window to another monitor.
 Here it goes one workspace at a time, and carries on to the next monitor after the

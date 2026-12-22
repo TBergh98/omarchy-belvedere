@@ -233,25 +233,13 @@ Item {
     root.selectedAddress = w ? w.address : ""
   }
 
-  // To the nearest window that way, on the next monitor too, or to an empty
-  // workspace or "+". Skips what the search has dimmed.
+  // To the next window that way, or to an empty workspace or "+", on to the
+  // next monitor after the last. Skips what the search has dimmed.
   function nav(dir) {
-    var here = root.selectedView + "|" + (root.selectedAddress || root.selectedCard), tiles = []
-    function put(id, r, v) { tiles.push({ address: id, x: v.x + r.x, y: v.y + r.y, w: r.w, h: r.h }) }
-    root.views.forEach(function(v) {
-      v.scene.tiles.forEach(function(t) {
-        var id = v.name + "|" + t.address
-        if (!root.hits || root.hits[t.address] || id === here) put(id, t, v)
-      })
-      v.scene.cards.forEach(function(c) {
-        var id = v.name + "|" + c.key
-        if (c.count === 0 && (id === here || (!root.hits && c.kind !== "tray"))) put(id, c, v)
-      })
-    })
-    var to = Model.neighbour({ tiles: tiles }, here, dir), cut = to.indexOf("|")
-    var view = to.slice(0, cut), id = to.slice(cut + 1)
-    if (root.windowsByAddress[id]) root.select(id, view)
-    else if (id) root.selectCard(id, view)
+    var to = Model.step(root.views, { view: root.selectedView, card: root.selectedCard, address: root.selectedAddress }, dir, root.hits)
+    if (!to) return
+    if (to.address) root.select(to.address, to.view)
+    else root.selectCard(to.card, to.view)
   }
 
   // ---------------------------------------------------------------- actions
@@ -309,10 +297,10 @@ Item {
   // With the nearest window that way in the same workspace.
   function swapToward(address, dir) {
     var win = root.windowsByAddress[address]
-    var tiles = root.viewNamed(root.selectedView).scene.tiles.filter(function(t) {
-      return t.address === address || Model.canSwap(win, t.win)
-    })
-    if (win && tiles.length > 1) root.swap(address, Model.neighbour({ tiles: tiles }, address, dir))
+    var view = root.viewNamed(root.selectedView), card = view.cards[root.selectedCard]
+    var tiles = view.scene.tiles.filter(function(t) { return t.address === address || Model.canSwap(win, t.win) })
+    var to = win && card ? Model.onward(view.tiles[address], tiles, dir, card.listed) : null
+    if (to) root.swap(address, to.address)
   }
 
   // To the next workspace in reading order, on to the next monitor after the last.
@@ -368,9 +356,8 @@ Item {
 
   // To the workspace showing on the next monitor that way.
   function moveToMonitor(address, dir) {
-    var id = function(v) { return { address: v.name, x: v.x, y: v.y, w: v.width, h: v.height } }
-    var to = Model.neighbour({ tiles: root.views.map(id) }, root.selectedView, dir)
-    if (to && to !== root.selectedView) root.move(address, Model.hereTarget(root.info, to))
+    var to = Model.monitorsToward(root.views, root.selectedView, dir)[0]
+    if (to) root.move(address, Model.hereTarget(root.info, to))
   }
 
   function closeWindow(address) {
