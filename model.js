@@ -362,6 +362,15 @@ function roomFor(sc, key, hole) {
   return out
 }
 
+// How far a carried workspace at a point pushes a card away, before and besides
+// the room it is given: most from a card's width off, fading with distance, and
+// nothing from right above it, where the way out is any way.
+function push(card, x, y, strength) {
+  var dx = (card.x + card.w / 2 - x) / card.w, dy = (card.y + card.h / 2 - y) / card.h
+  var force = strength * Math.exp((1 - dx * dx - dy * dy) / 2)
+  return { x: dx * force, y: dy * force }
+}
+
 // A card is known by its number, but one drawn on screen follows its workspace
 // when the number changes. faces: card key -> what it was drawn as first, where
 // that differs.
@@ -374,6 +383,23 @@ function refaced(faces, to) {
 function keyOfFace(faces, face) {
   for (var k in faces) if (faces[k] === face) return k
   return face
+}
+
+// ------------------------------------------------------------------ springs
+//
+// A damped spring worked out exactly for a step in time, so it moves the same at
+// any frame rate and can't blow up. pace is in radians a second, damping < 1.
+
+function spring(pace, damping, dt) {
+  var turn = pace * Math.sqrt(1 - damping * damping), fade = Math.exp(-damping * pace * dt)
+  var c = Math.cos(turn * dt), s = Math.sin(turn * dt) / turn
+  return { a: fade * (c + damping * pace * s), b: fade * s, c: -fade * pace * pace * s, d: fade * (c - damping * pace * s) }
+}
+// Closer than rest to its goal, and slow, it is there.
+function springTo(k, at, to, speed, rest) {
+  var off = at - to
+  if (Math.abs(off) < rest && Math.abs(speed) < rest * 60) return { at: to, speed: 0, moving: false }
+  return { at: to + k.a * off + k.b * speed, speed: k.c * off + k.d * speed, moving: true }
 }
 
 // ----------------------------------------------------------------- geometry

@@ -152,7 +152,8 @@ After removing it, also delete the lines you added to `bindings.lua`.
 
 `model.js` works out what to draw and which commands to send, and `match.js` does the
 search. Both are plain JavaScript, so their tests only need Node. `renumber.lua` runs
-inside Hyprland to reorder workspaces. To run the tests:
+inside Hyprland to reorder workspaces. `Physics.qml` moves the cards; its `pace` and
+`damping` set how stiff and how bouncy they feel. To run the tests:
 
 ```bash
 node test/model.test.js
