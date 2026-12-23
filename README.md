@@ -4,7 +4,7 @@ Belvedere is a plugin for [Omarchy](https://omarchy.org) that shows every open w
 screen, grouped by Hyprland workspace, much like Mission Control on macOS. Search for
 a window, jump to it, or drag it to another workspace or monitor.
 
-![Belvedere on Omarchy, with the mouse: the bottom-left corner opens the overview, one window swaps places with its neighbour, another moves to a different Hyprland workspace, a minimized one comes back, and a search jumps to a window](docs/mouse.gif)
+![Belvedere on Omarchy, with the mouse: the bottom-left corner opens the overview, one window swaps places with its neighbour, another moves to a different Hyprland workspace, a whole workspace is dragged between two others, a minimized one comes back, and a search jumps to a window](docs/mouse.gif)
 
 - Open it with the mouse, the keyboard or the touchpad.
 - Each monitor shows its own workspaces. Windows can be dragged across monitors.
@@ -61,7 +61,7 @@ To close a window, point at it and click the ✕ in its corner, or middle-click 
 
 The shortcuts are mostly Omarchy's own, applied to the selected window:
 
-![The same from the keyboard: Super + E opens the overview, then shortcuts swap, move, undo, close and minimize windows](docs/keyboard.gif)
+![The same from the keyboard: Super + E opens the overview, then shortcuts swap and move windows, undo, reorder the workspaces, close and minimize](docs/keyboard.gif)
 
 | Keys | Action |
 | --- | --- |
