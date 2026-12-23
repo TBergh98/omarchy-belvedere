@@ -339,17 +339,19 @@ function applyRenumber(data, to) {
 function ownCards(sc) { return sc.cards.filter(function(c) { return c.own }) }
 
 // While a workspace is carried the others make room, leaving a hole where it
-// would land: a place among ownCards. This is the hole for a point, given the one
-// there is now. A neighbour gives way once the point is halfway across it, and
-// over the hole nothing moves. Away from the workspaces it is the place it left.
-function holeAt(sc, key, hole, x, y, gap) {
-  var cards = ownCards(sc), from = cards.map(function(c) { return c.key }).indexOf(key)
-  var near = least(cards, function(c) {
-    return Math.max(c.y - y, 0, y - c.y - c.h) * 1000 + Math.max(c.x - x, 0, x - c.x - c.w)
-  })
-  if (from < 0 || !near || y < near.y - gap || y > near.y + near.h + gap) return from
-  var at = cards.indexOf(near), after = x > near.x + near.w / 2
-  return at === hole ? hole : at < hole ? at + (after ? 1 : 0) : at - (after ? 0 : 1)
+// would land: a place among ownCards. x, y: the pointer; grab: where on the card
+// it holds it. What counts is how far the card has come, wherever it is held, and
+// a neighbour gives way at a third of the way to it: LEAD short of halfway. Over
+// the tray it is the place it left.
+var LEAD = 0.17
+function holeAt(sc, key, grab, x, y) {
+  var cards = ownCards(sc), from = cards.map(function(c) { return c.key }).indexOf(key), card = cards[from]
+  if (!card || sc.cards.some(function(c) { return c.kind === "tray" && y >= c.y })) return from
+  function ahead(d) { return d + Math.max(-LEAD, Math.min(LEAD, d)) }
+  var right = ahead((x - grab.x - card.x) / card.w), down = ahead((y - grab.y - card.y) / card.h)
+  return cards.indexOf(least(cards, function(c) {
+    return Math.hypot((c.x - card.x) / card.w - right, (c.y - card.y) / card.h - down)
+  }))
 }
 
 // How far each of the others moves to leave that hole: card key -> { x, y }.
@@ -360,15 +362,6 @@ function roomFor(sc, key, hole) {
     if (to && to !== c) out[c.key] = { x: to.x - c.x, y: to.y - c.y }
   })
   return out
-}
-
-// How far a carried workspace at a point pushes a card away, before and besides
-// the room it is given: most from a card's width off, fading with distance, and
-// nothing from right above it, where the way out is any way.
-function push(card, x, y, strength) {
-  var dx = (card.x + card.w / 2 - x) / card.w, dy = (card.y + card.h / 2 - y) / card.h
-  var force = strength * Math.exp((1 - dx * dx - dy * dy) / 2)
-  return { x: dx * force, y: dy * force }
 }
 
 // A card is known by its number, but one drawn on screen follows its workspace
@@ -383,23 +376,6 @@ function refaced(faces, to) {
 function keyOfFace(faces, face) {
   for (var k in faces) if (faces[k] === face) return k
   return face
-}
-
-// ------------------------------------------------------------------ springs
-//
-// A damped spring worked out exactly for a step in time, so it moves the same at
-// any frame rate and can't blow up. pace is in radians a second, damping < 1.
-
-function spring(pace, damping, dt) {
-  var turn = pace * Math.sqrt(1 - damping * damping), fade = Math.exp(-damping * pace * dt)
-  var c = Math.cos(turn * dt), s = Math.sin(turn * dt) / turn
-  return { a: fade * (c + damping * pace * s), b: fade * s, c: -fade * pace * pace * s, d: fade * (c - damping * pace * s) }
-}
-// Closer than rest to its goal, and slow, it is there.
-function springTo(k, at, to, speed, rest) {
-  var off = at - to
-  if (Math.abs(off) < rest && Math.abs(speed) < rest * 60) return { at: to, speed: 0, moving: false }
-  return { at: to + k.a * off + k.b * speed, speed: k.c * off + k.d * speed, moving: true }
 }
 
 // ----------------------------------------------------------------- geometry

@@ -43,9 +43,11 @@ Item {
   property var grab: null               // its tile when picked up, and where
   property string dragCard: ""          // workspace being carried, on selectedView
   property int hole: -1                 // the place the others leave for it
-  property var pivot: ({ x: 0, y: 0 })   // the point it is held by, on its card
+  property bool held: false             // off again just before it is let go, so that it glides
+  property real lift: 0                 // 0 to 1 as it shrinks into the hand
   property string landing: ""           // workspace gliding to its place, above the others
   property var faces: ({})              // see Model.refaced()
+  readonly property int glideTime: Style.duration(200)
   readonly property bool dragging: dragAddress !== "" || dragCard !== ""
   property real dragX: 0                // pointer, in layout coordinates
   property real dragY: 0
@@ -263,7 +265,7 @@ Item {
   // cards to land. Whatever else is sent, read or closed first sends it at once.
   property var pending: []
   function runSoon(commands) { root.pending = root.pending.concat(commands); pendingSoon.restart() }
-  Timer { id: pendingSoon; interval: Style.duration(320); onTriggered: { root.run([]); settle.restart() } }
+  Timer { id: pendingSoon; interval: root.glideTime + 40; onTriggered: { root.run([]); settle.restart() } }
 
   // Close first, so the overlay gives the keyboard back before focus moves.
   function activate(address) {
@@ -414,37 +416,35 @@ Item {
   }
 
   function cancelDrag() {
-    if (root.dragging) physics.letGo()
     root.dragAddress = ""
     root.dropCard = null
     root.dropTile = ""
     root.grab = null
+    root.held = false
     root.dragCard = ""
     root.hole = -1
   }
 
   function carryCard(card, x, y) {
     root.selectCard(card.key, card.view)
-    root.grab = root.pivot = { x: x - card.x, y: y - card.y }
+    root.grab = { x: x - card.x, y: y - card.y }
     root.landing = ""
     root.hole = Model.ownCards(root.viewNamed(card.view).scene).indexOf(card)
     root.dragCard = card.key
-    physics.pickUp()
+    root.held = true
+    lifting.restart()
   }
+  // Let go first, so it glides from the pointer to its new place.
   function dropCarried() {
     var key = root.dragCard, view = root.selectedView, to = root.hole
     root.cancelDrag()
     root.landing = key
     root.reorder(view, key, to)
     root.landing = root.selectedCard
+    landed.restart()
   }
-  Physics {
-    id: physics
-    carrying: root.dragCard !== ""
-    pointerX: root.dragX
-    pointerY: root.dragY
-    onRested: if (!root.dragging) root.landing = ""
-  }
+  NumberAnimation { id: lifting; target: root; property: "lift"; from: 0; to: 1; duration: root.glideTime; easing.type: Easing.OutCubic }
+  Timer { id: landed; interval: root.glideTime; onTriggered: root.landing = "" }
 
   function dragTo(x, y) {
     root.dragX = x
@@ -452,7 +452,7 @@ Item {
     var v = root.viewAt(x, y)
     if (root.dragCard) {
       var home = root.viewNamed(root.selectedView)
-      root.hole = Model.holeAt(home.scene, root.dragCard, root.hole, x - home.x, v === home ? y - home.y : -Infinity, Style.space(16))
+      root.hole = Model.holeAt(home.scene, root.dragCard, root.grab, x - home.x, v === home ? y - home.y : Infinity)
       return
     }
     root.dropCard = Model.cardAt(v.scene, x - v.x, y - v.y)
@@ -546,30 +546,18 @@ Item {
       required property var modelData
       readonly property var view: root.viewNamed(modelData.name)
       readonly property bool main: root.home === modelData.name
-      // The workspace being carried, shrunk to show the others, by the point it
-      // was picked up at: { key, x, y, shrink, from }, from its card.
+      // The workspace being carried, a little smaller, by the point it was picked
+      // up at: { key, x, y, shrink, from }, from its card.
       readonly property var carried: {
         var c = root.dragCard && root.selectedView === view.name ? view.cards[root.dragCard] : null
         if (!c || !root.grab) return null
-        var shrink = 1 - (1 - Math.min(1, Style.space(280) / c.w)) * physics.lift
+        var shrink = 1 - 0.12 * root.lift
         return { key: c.key, x: root.dragX - view.x - root.grab.x * shrink, y: root.dragY - view.y - root.grab.y * shrink, shrink: shrink, from: c }
       }
 
-      // How far that moves the others: the room they make, and a push from it.
-      readonly property var moved: {
-        var out = {}
-        if (!root.dragCard) return out
-        var room = root.selectedView === view.name ? Model.roomFor(view.scene, root.dragCard, root.hole) : {}
-        view.scene.cards.forEach(function(c) {
-          if (c.kind === "tray") return
-          var r = room[c.key] || { x: 0, y: 0 }
-          var p = Model.push({ x: c.x + r.x, y: c.y + r.y, w: c.w, h: c.h }, root.dragX - view.x, root.dragY - view.y, Style.space(20))
-          out[c.key] = { x: r.x + p.x, y: r.y + p.y }
-        })
-        return out
-      }
-      function movedX(key) { return panel.moved[key] ? panel.moved[key].x : 0 }
-      function movedY(key) { return panel.moved[key] ? panel.moved[key].y : 0 }
+      readonly property var room: carrying ? Model.roomFor(view.scene, root.dragCard, root.hole) : ({})
+      readonly property bool carrying: carried !== null
+      function moved(key) { return panel.room[key] || { x: 0, y: 0 } }
 
       screen: modelData
       shown: root.opened && view.name !== ""
@@ -801,26 +789,19 @@ Item {
             carrying: root.dragAddress !== ""
             dropping: !!root.dropCard && root.dropCard.key === key && root.dropCard.view === panel.view.name
 
-            readonly property bool swinging: lifted || root.landing === key
-            Body {
-              id: cardBody
-              world: physics
-              free: card.ready && panel.contentRevealed
-              held: card.lifted
-              toX: card.lifted ? panel.carried.x : card.info.x + panel.movedX(card.key)
-              toY: card.lifted ? panel.carried.y : card.info.y + panel.movedY(card.key)
-              toW: card.info.w
-              toH: card.info.h
-              toScale: card.lifted ? panel.carried.shrink : 1
-            }
-            x: cardBody.x
-            y: cardBody.y
-            width: cardBody.w
-            height: cardBody.h
-            z: swinging ? 5 : 0
-            scale: cardBody.scale
+            x: lifted ? panel.carried.x : info.x + panel.moved(key).x
+            y: lifted ? panel.carried.y : info.y + panel.moved(key).y
+            z: lifted || root.landing === key ? 5 : 0
+            scale: lifted ? panel.carried.shrink : 1
             transformOrigin: Item.TopLeft
-            transform: Rotation { origin.x: root.pivot.x; origin.y: root.pivot.y; angle: card.swinging ? physics.tilt : 0 }
+
+            // As the windows on it, to move as one.
+            readonly property bool glide: ready && panel.contentRevealed && !(lifted && root.held)
+            Behavior on x { enabled: card.glide; NumberAnimation { duration: root.glideTime; easing.type: Easing.OutCubic } }
+            Behavior on y { enabled: card.glide; NumberAnimation { duration: root.glideTime; easing.type: Easing.OutCubic } }
+            Behavior on width { enabled: card.glide; NumberAnimation { duration: root.glideTime; easing.type: Easing.OutCubic } }
+            Behavior on height { enabled: card.glide; NumberAnimation { duration: root.glideTime; easing.type: Easing.OutCubic } }
+            Behavior on scale { enabled: card.glide; NumberAnimation { duration: root.glideTime; easing.type: Easing.OutCubic } }
           }
         }
 
@@ -871,34 +852,20 @@ Item {
             closeBox: pointer.hoverAddress === modelData && !root.dragging ? root.closeBoxOf({ x: 0, y: 0, w: place.w, h: place.h }) : null
             closeHovered: pointer.hoverClose
 
-            readonly property bool swinging: ride !== null || on !== "" && root.landing === on
-            readonly property var under: panel.view.cards[on] || place   // the card it is on
-            Body {
-              id: tileBody
-              world: physics
-              free: tile.ready && panel.contentRevealed
-              held: tile.lifted || tile.ride !== null
-              toX: tile.ride ? tile.ride.x + (tile.place.x - tile.ride.from.x) * tile.ride.shrink
-                : tile.lifted ? root.dragX - panel.view.x - root.grab.x * tile.shrink : tile.place.x + panel.movedX(tile.on)
-              toY: tile.ride ? tile.ride.y + (tile.place.y - tile.ride.from.y) * tile.ride.shrink
-                : tile.lifted ? root.dragY - panel.view.y - root.grab.y * tile.shrink : tile.place.y + panel.movedY(tile.on)
-              toW: tile.lifted ? root.grab.w * tile.shrink : tile.place.w
-              toH: tile.lifted ? root.grab.h * tile.shrink : tile.place.h
-              toScale: tile.ride ? tile.ride.shrink : 1
-            }
-            x: tileBody.x
-            y: tileBody.y
-            width: tileBody.w
-            height: tileBody.h
-            z: lifted ? 9 : (swinging ? 6 : 1) + root.stackOf(win)
-            scale: tileBody.scale
+            x: ride ? ride.x + (place.x - ride.from.x) * ride.shrink : lifted ? root.dragX - panel.view.x - root.grab.x * shrink : place.x + panel.moved(on).x
+            y: ride ? ride.y + (place.y - ride.from.y) * ride.shrink : lifted ? root.dragY - panel.view.y - root.grab.y * shrink : place.y + panel.moved(on).y
+            width: lifted ? root.grab.w * shrink : place.w
+            height: lifted ? root.grab.h * shrink : place.h
+            z: lifted ? 9 : (ride || on && root.landing === on ? 6 : 1) + root.stackOf(win)
+            scale: ride ? ride.shrink : 1
             transformOrigin: Item.TopLeft
-            // About the same point as its card.
-            transform: Rotation {
-              origin.x: root.pivot.x + tile.under.x - tile.place.x
-              origin.y: root.pivot.y + tile.under.y - tile.place.y
-              angle: tile.swinging ? physics.tilt : 0
-            }
+
+            readonly property bool glide: ready && panel.contentRevealed && !lifted && !(ride && root.held)
+            Behavior on scale { enabled: tile.glide; NumberAnimation { duration: root.glideTime; easing.type: Easing.OutCubic } }
+            Behavior on x { enabled: tile.glide; NumberAnimation { duration: root.glideTime; easing.type: Easing.OutCubic } }
+            Behavior on y { enabled: tile.glide; NumberAnimation { duration: root.glideTime; easing.type: Easing.OutCubic } }
+            Behavior on width { enabled: tile.ready && panel.contentRevealed; NumberAnimation { duration: root.glideTime; easing.type: Easing.OutCubic } }
+            Behavior on height { enabled: tile.ready && panel.contentRevealed; NumberAnimation { duration: root.glideTime; easing.type: Easing.OutCubic } }
           }
         }
 

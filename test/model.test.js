@@ -136,6 +136,7 @@ same(M.swapCommands(win("0xa0"), win("0xa1")), ['hl.dsp.window.swap({ target = "
 const traded = M.applySwap(data, "0xa0", "0xa1")
 assert.equal(M.windowAt(traded, "0xa0").x, 768); assert.equal(M.windowAt(traded, "0xa1").x, 0)
 
+const crowdScene = M.scene(crowded, opts, E)
 // Another order of workspaces
 same(M.reordering([1, 2, 3], 2, 1), { 2: 3, 3: 2 }); same(M.reordering([1, 2, 3], 0, 2), { 1: 3, 2: 1, 3: 2 })
 assert.equal(M.reordering([1, 2], 1, 1), null); assert.equal(M.reordering([1, 2], 1, 2), null); assert.equal(M.reordering([1, 2], -1, 0), null)
@@ -149,15 +150,22 @@ same(M.applyRenumber(ordered, M.inverse({ 1: 2, 2: 1 })), data, "and back")
 // Emptied by the move, the last number is no longer there
 same(names(M.applyRenumber(gap, { 1: 2, 2: 1 }), E), ["workspace1*", "plus2"])
 same(M.ownCards(M.scene(data, opts, H)).map(c => c.key), ["ws:11"]); same(M.ownCards(webScene).map(c => c.key), ["ws:1", "ws:2"], "not those with a name")
-const own = M.ownCards(row), hole = (key, now, i, side) => M.holeAt(row, key, now, own[i].x + own[i].w * side, own[i].y + 9, 16)
+const own = M.ownCards(row), pitch = own[1].x - own[0].x
 same(own.map(c => c.id), [1, 2, 3, 4, 5])
-assert.equal(hole("ws:3", 2, 1, 0.8), 2, "a neighbour stays until halfway"); assert.equal(hole("ws:3", 2, 1, 0.2), 1)
-assert.equal(hole("ws:3", 2, 3, 0.2), 2); assert.equal(hole("ws:3", 2, 3, 0.8), 3); assert.equal(hole("ws:3", 2, 4, 0.2), 3); assert.equal(hole("ws:3", 2, 0, 0.8), 1)
-for (let now = 0; now < 5; now++) for (let i = 0; i < 5; i++) for (const side of [0.01, 0.4, 0.6, 0.99]) {
-  const next = hole("ws:3", now, i, side)
-  assert(next >= 0 && next < 5); assert.equal(hole("ws:3", next, i, side), next, "a still pointer moves nothing twice")
+for (const held of [0.02, 0.5, 0.98]) { // The same wherever it is held
+  const hole = (i, by, down = 0) => {
+    const grab = { x: own[i].w * held, y: own[i].h * held }
+    return M.holeAt(row, own[i].key, grab, own[i].x + grab.x + by * pitch, own[i].y + grab.y + down)
+  }
+  same([0, 0.2, 0.32, 0.4, 0.9, 1.2, 1.4, 5].map(by => hole(1, by)), [1, 1, 1, 2, 2, 2, 2, 2], "a neighbour gives way at a third, and a row has an end")
+  same([-0.2, -0.4, -1.2, -1.4, -5].map(by => hole(2, by)), [2, 1, 1, 0, 0]); same([hole(0, 0.4, 25), hole(0, 0.4, -25)], [1, 1])
+  assert(hole(1, 0, own[3].y - own[1].y) > 2, "onto the row below")
 }
-assert.equal(M.holeAt(row, "ws:3", 0, own[0].x, 790, 16), 2, "over the tray, where it was"); assert.equal(M.holeAt(row, "ws:9", 0, own[0].x, own[0].y, 16), -1)
+assert.equal(M.holeAt(row, "ws:3", { x: 5, y: 5 }, own[0].x, M.cardByKey(row, M.MINIMIZED).y + 1), 2, "over the tray, where it was")
+assert.equal(M.holeAt(row, "ws:9", { x: 5, y: 5 }, own[0].x, own[0].y), -1)
+// On two rows: up, and along the other
+const rowsOf = M.ownCards(crowdScene), up = rowsOf.findIndex(c => c.y > rowsOf[0].y)
+assert(up > 0); assert.equal(M.holeAt(crowdScene, rowsOf[up].key, { x: 5, y: 5 }, rowsOf[1].x + 5, rowsOf[1].y + 5), 1)
 // The others end up where they will be after the drop, the hole left free
 for (let to = 0; to < 5; to++) {
   const room = M.roomFor(row, "ws:3", to), map = M.reordering([1, 2, 3, 4, 5], 2, to) || {}
@@ -171,31 +179,6 @@ same(M.roomFor(row, "ws:3", 2), {})
 const swap23 = { 2: 3, 3: 2 }, once = M.refaced({}, swap23), twice = M.refaced(once, { 1: 3, 2: 1, 3: 2 })
 same([once["ws:2"], once["ws:3"]], ["ws:3", "ws:2"]); same(["ws:1", "ws:2", "ws:3"].map(f => M.keyOfFace(twice, f)), ["ws:3", "ws:2", "ws:1"])
 assert.equal(M.keyOfFace(once, "ws:7"), "ws:7"); assert.equal(M.keyOfFace(M.refaced(once, swap23), "ws:2"), "ws:2")
-
-// Springs: there in a moment, past it by a hair, and the same at any frame rate
-const fly = (fps, from, speed, seconds) => {
-  let at = from, v = speed, past = 0, rest = 0
-  for (let i = 1; i <= seconds * fps; i++) {
-    const s = M.springTo(M.spring(32, 0.78, 1 / fps), at, 0, v, 0.1); at = s.at; v = s.speed
-    past = Math.max(past, -at); if (s.moving) rest = i / fps
-  }
-  return { at, past, rest }
-}
-for (const fps of [30, 60, 144]) {
-  const f = fly(fps, 500, 0, 1)
-  assert.equal(f.at, 0); assert(f.past > 1 && f.past < 15, "swings past by " + f.past); assert(f.rest < 0.5, "at rest after " + f.rest)
-  assert(Math.abs(fly(fps, 500, 900, 1 / 6).at - fly(300, 500, 900, 1 / 6).at) < 0.01)
-}
-assert(Math.abs(fly(60, 500, 0, 0.12).at) < 75, "most of the way in 120 ms"); same(M.springTo(M.spring(32, 0.78, 0), 5, 0, 7, 0.1), { at: 5, speed: 7, moving: true })
-// On equal springs a window stays in its place on a card that moves and grows
-const k60 = M.spring(32, 0.78, 1 / 60); let cx = { at: 300, speed: 800 }, cs = { at: 0.4, speed: 0 }, tx = { at: 300 + 50 * 0.4, speed: 800 }
-for (let i = 0; i < 10; i++) {
-  cx = M.springTo(k60, cx.at, 90, cx.speed, 0); cs = M.springTo(k60, cs.at, 1, cs.speed, 0); tx = M.springTo(k60, tx.at, 140, tx.speed, 0)
-  assert(Math.abs(tx.at - cx.at - 50 * cs.at) < 1e-9)
-}
-// The push: away, strongest a card's width off, nothing right above or far away
-const pushed = d => M.push({ x: 0, y: 0, w: 400, h: 200 }, 200 - d, 100, 20)
-same(pushed(0), { x: 0, y: 0 }); assert(Math.abs(pushed(400).x - 20) < 0.001); assert(pushed(200).x < 20 && pushed(800).x < 10 && pushed(2000).x < 0.1); assert(pushed(-400).x < 0)
 
 // Commands
 const move = (a, t) => M.moveCommands(data, M.windowAt(data, a), t)
