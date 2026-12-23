@@ -43,7 +43,7 @@ Item {
   property var grab: null               // its tile when picked up, and where
   property string dragCard: ""          // workspace being carried, on selectedView
   property int hole: -1                 // the place the others leave for it
-  property bool held: false             // off again just before it is let go, so that it glides
+  property bool held: false             // follows the pointer; off before anything else changes, so that it glides from there
   property real lift: 0                 // 0 to 1 as it shrinks into the hand
   property string landing: ""           // workspace gliding to its place, above the others
   property var faces: ({})              // see Model.refaced()
@@ -416,11 +416,11 @@ Item {
   }
 
   function cancelDrag() {
+    root.held = false
     root.dragAddress = ""
     root.dropCard = null
     root.dropTile = ""
     root.grab = null
-    root.held = false
     root.dragCard = ""
     root.hole = -1
   }
@@ -659,6 +659,7 @@ Item {
               root.select(pressAddress, panel.view.name)
               root.grab = { x: pressX - t.x, y: pressY - t.y, w: t.w, h: t.h, win: t.win }
               root.dragAddress = pressAddress
+              root.held = true
               root.dragTo(panel.view.x + x, panel.view.y + y)
               return
             }
@@ -860,7 +861,7 @@ Item {
             scale: ride ? ride.shrink : 1
             transformOrigin: Item.TopLeft
 
-            readonly property bool glide: ready && panel.contentRevealed && !lifted && !(ride && root.held)
+            readonly property bool glide: ready && panel.contentRevealed && !((lifted || ride) && root.held)
             Behavior on scale { enabled: tile.glide; NumberAnimation { duration: root.glideTime; easing.type: Easing.OutCubic } }
             Behavior on x { enabled: tile.glide; NumberAnimation { duration: root.glideTime; easing.type: Easing.OutCubic } }
             Behavior on y { enabled: tile.glide; NumberAnimation { duration: root.glideTime; easing.type: Easing.OutCubic } }
