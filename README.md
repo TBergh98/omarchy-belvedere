@@ -54,7 +54,7 @@ Click a window to go to it, or a workspace to open it. Drag a window onto anothe
 workspace to move it there, or onto a window in the same workspace to swap the two.
 
 To reorder workspaces, drag one by its number or any part not covered by a window, and
-drop it between two others. Its windows stay arranged as they were, and it keeps its
+drop it between two others, which make room for it. Its windows stay arranged as they were, and it keeps its
 layout; the workspaces it passes are renumbered. It stays on its own monitor.
 
 To close a window, point at it and click the ✕ in its corner, or middle-click it. Click the background or press `Esc` to leave.

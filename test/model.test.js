@@ -149,13 +149,28 @@ same(M.applyRenumber(ordered, M.inverse({ 1: 2, 2: 1 })), data, "and back")
 // Emptied by the move, the last number is no longer there
 same(names(M.applyRenumber(gap, { 1: 2, 2: 1 }), E), ["workspace1*", "plus2"])
 same(M.ownCards(M.scene(data, opts, H)).map(c => c.key), ["ws:11"]); same(M.ownCards(webScene).map(c => c.key), ["ws:1", "ws:2"], "not those with a name")
-const own = M.ownCards(row), into5 = (key, i, side) => {
-  const g = M.gapAt(row, key, own[i].x + own[i].w * side, own[i].y + 9, 16); return g && g.index
-}
+const own = M.ownCards(row), hole = (key, now, i, side) => M.holeAt(row, key, now, own[i].x + own[i].w * side, own[i].y + 9, 16)
 same(own.map(c => c.id), [1, 2, 3, 4, 5])
-assert.equal(into5("ws:3", 1, 0.2), 1); assert.equal(into5("ws:3", 0, 0.8), 1); assert.equal(into5("ws:3", 4, 0.8), 4); assert.equal(into5("ws:3", 3, 0.2), null)
-assert.equal(into5("ws:3", 1, 0.8), null); assert.equal(into5("ws:3", 2, 0.8), null); assert.equal(into5("ws:1", 1, 0.8), 1)
-assert.equal(M.gapAt(row, "ws:3", own[0].x, 790, 16), null, "not from the tray"); assert.equal(M.gapAt(row, "ws:9", own[0].x, own[0].y, 16), null)
+assert.equal(hole("ws:3", 2, 1, 0.8), 2, "a neighbour stays until halfway"); assert.equal(hole("ws:3", 2, 1, 0.2), 1)
+assert.equal(hole("ws:3", 2, 3, 0.2), 2); assert.equal(hole("ws:3", 2, 3, 0.8), 3); assert.equal(hole("ws:3", 2, 4, 0.2), 3); assert.equal(hole("ws:3", 2, 0, 0.8), 1)
+for (let now = 0; now < 5; now++) for (let i = 0; i < 5; i++) for (const side of [0.01, 0.4, 0.6, 0.99]) {
+  const next = hole("ws:3", now, i, side)
+  assert(next >= 0 && next < 5); assert.equal(hole("ws:3", next, i, side), next, "a still pointer moves nothing twice")
+}
+assert.equal(M.holeAt(row, "ws:3", 0, own[0].x, 790, 16), 2, "over the tray, where it was"); assert.equal(M.holeAt(row, "ws:9", 0, own[0].x, own[0].y, 16), -1)
+// The others end up where they will be after the drop, the hole left free
+for (let to = 0; to < 5; to++) {
+  const room = M.roomFor(row, "ws:3", to), map = M.reordering([1, 2, 3, 4, 5], 2, to) || {}
+  own.filter(c => c.id !== 3).forEach(c => {
+    const d = room[c.key] || { x: 0, y: 0 }, after = own[(map[c.id] || c.id) - 1]
+    same([c.x + d.x, c.y + d.y], [after.x, after.y])
+  })
+}
+same(M.roomFor(row, "ws:3", 2), {})
+// What is drawn follows the workspace, through one change after another and back
+const swap23 = { 2: 3, 3: 2 }, once = M.refaced({}, swap23), twice = M.refaced(once, { 1: 3, 2: 1, 3: 2 })
+same([once["ws:2"], once["ws:3"]], ["ws:3", "ws:2"]); same(["ws:1", "ws:2", "ws:3"].map(f => M.keyOfFace(twice, f)), ["ws:3", "ws:2", "ws:1"])
+assert.equal(M.keyOfFace(once, "ws:7"), "ws:7"); assert.equal(M.keyOfFace(M.refaced(once, swap23), "ws:2"), "ws:2")
 
 // Commands
 const move = (a, t) => M.moveCommands(data, M.windowAt(data, a), t)

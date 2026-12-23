@@ -338,18 +338,42 @@ function applyRenumber(data, to) {
 // The workspaces of a scene that can change places: the monitor's own.
 function ownCards(sc) { return sc.cards.filter(function(c) { return c.own }) }
 
-// Where a workspace carried to a point would go in: { index, x, y, h }, its new
-// place among ownCards and the line to draw there. Null where it is already, and
-// away from the workspaces.
-function gapAt(sc, key, x, y, gap) {
+// While a workspace is carried the others make room, leaving a hole where it
+// would land: a place among ownCards. This is the hole for a point, given the one
+// there is now. A neighbour gives way once the point is halfway across it, and
+// over the hole nothing moves. Away from the workspaces it is the place it left.
+function holeAt(sc, key, hole, x, y, gap) {
   var cards = ownCards(sc), from = cards.map(function(c) { return c.key }).indexOf(key)
   var near = least(cards, function(c) {
     return Math.max(c.y - y, 0, y - c.y - c.h) * 1000 + Math.max(c.x - x, 0, x - c.x - c.w)
   })
-  if (from < 0 || !near || y < near.y - gap || y > near.y + near.h + gap) return null
-  var after = x > near.x + near.w / 2, index = cards.indexOf(near) + (after ? 1 : 0)
-  if (index > from) index--
-  return index === from ? null : { index: index, x: after ? near.x + near.w + gap / 2 : near.x - gap / 2, y: near.y, h: near.h }
+  if (from < 0 || !near || y < near.y - gap || y > near.y + near.h + gap) return from
+  var at = cards.indexOf(near), after = x > near.x + near.w / 2
+  return at === hole ? hole : at < hole ? at + (after ? 1 : 0) : at - (after ? 0 : 1)
+}
+
+// How far each of the others moves to leave that hole: card key -> { x, y }.
+function roomFor(sc, key, hole) {
+  var cards = ownCards(sc), others = cards.filter(function(c) { return c.key !== key }), out = {}
+  others.forEach(function(c, i) {
+    var to = cards[i < hole ? i : i + 1]
+    if (to && to !== c) out[c.key] = { x: to.x - c.x, y: to.y - c.y }
+  })
+  return out
+}
+
+// A card is known by its number, but one drawn on screen follows its workspace
+// when the number changes. faces: card key -> what it was drawn as first, where
+// that differs.
+function refaced(faces, to) {
+  var out = {}
+  for (var k in faces) out[k] = faces[k]
+  for (var id in to) out["ws:" + to[id]] = faces["ws:" + id] || "ws:" + id
+  return out
+}
+function keyOfFace(faces, face) {
+  for (var k in faces) if (faces[k] === face) return k
+  return face
 }
 
 // ----------------------------------------------------------------- geometry
