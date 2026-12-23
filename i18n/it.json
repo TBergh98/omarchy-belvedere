@@ -8,5 +8,5 @@
   "tray.minimized": "Minimizzate",
   "tray.scratchpad": "Scratchpad",
   "tray.qconsole": "Console",
-  "hints": "Invio vai  ·  Super+W chiudi  ·  Super+Maiusc+frecce scambia  ·  Super+Ctrl+Maiusc+←→ cambia workspace  ·  Super+M minimizza  ·  Super+Alt+S scratchpad  ·  Super+Z annulla"
+  "hints": "Invio vai  ·  Super+W chiudi  ·  Super+Maiusc+frecce scambia  ·  Super+Ctrl+Maiusc+←→ cambia workspace  ·  Super+Maiusc+Alt+←→ riordina workspace  ·  Super+M minimizza  ·  Super+Alt+S scratchpad  ·  Super+Z annulla"
 }

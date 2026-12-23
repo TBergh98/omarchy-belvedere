@@ -136,6 +136,27 @@ same(M.swapCommands(win("0xa0"), win("0xa1")), ['hl.dsp.window.swap({ target = "
 const traded = M.applySwap(data, "0xa0", "0xa1")
 assert.equal(M.windowAt(traded, "0xa0").x, 768); assert.equal(M.windowAt(traded, "0xa1").x, 0)
 
+// Another order of workspaces
+same(M.reordering([1, 2, 3], 2, 1), { 2: 3, 3: 2 }); same(M.reordering([1, 2, 3], 0, 2), { 1: 3, 2: 1, 3: 2 })
+assert.equal(M.reordering([1, 2], 1, 1), null); assert.equal(M.reordering([1, 2], 1, 2), null); assert.equal(M.reordering([1, 2], -1, 0), null)
+same(M.inverse({ 1: 3, 2: 1, 3: 2 }), { 1: 2, 2: 3, 3: 1 })
+same(M.renumberCommands(data, { 1: 2, 2: 1 }, "/a \"b/renumber.lua"), ['function() dofile("/a \\"b/renumber.lua")({ [1] = 2, [2] = 1 }) end'])
+same(M.renumberCommands(data, { 5: 6, 6: 5 }, "x"), [], "nothing to do without windows")
+const ordered = M.applyRenumber(data, { 1: 2, 2: 1 }), wsAt = a => M.windowAt(ordered, a).workspace
+same(["0xa0", "0xa1", "0xa2", "0xa3", "0xa4"].map(wsAt), ["2", "2", "1", "11", M.MINIMIZED])
+assert.equal(M.windowAt(ordered, "0xa4").origin, 1); assert.equal(M.monitorNamed(ordered, E).active, 2); checkScene(M.scene(ordered, opts, E))
+same(M.applyRenumber(ordered, M.inverse({ 1: 2, 2: 1 })), data, "and back")
+// Emptied by the move, the last number is no longer there
+same(names(M.applyRenumber(gap, { 1: 2, 2: 1 }), E), ["workspace1*", "plus2"])
+same(M.ownCards(M.scene(data, opts, H)).map(c => c.key), ["ws:11"]); same(M.ownCards(webScene).map(c => c.key), ["ws:1", "ws:2"], "not those with a name")
+const own = M.ownCards(row), into5 = (key, i, side) => {
+  const g = M.gapAt(row, key, own[i].x + own[i].w * side, own[i].y + 9, 16); return g && g.index
+}
+same(own.map(c => c.id), [1, 2, 3, 4, 5])
+assert.equal(into5("ws:3", 1, 0.2), 1); assert.equal(into5("ws:3", 0, 0.8), 1); assert.equal(into5("ws:3", 4, 0.8), 4); assert.equal(into5("ws:3", 3, 0.2), null)
+assert.equal(into5("ws:3", 1, 0.8), null); assert.equal(into5("ws:3", 2, 0.8), null); assert.equal(into5("ws:1", 1, 0.8), 1)
+assert.equal(M.gapAt(row, "ws:3", own[0].x, 790, 16), null, "not from the tray"); assert.equal(M.gapAt(row, "ws:9", own[0].x, own[0].y, 16), null)
+
 // Commands
 const move = (a, t) => M.moveCommands(data, M.windowAt(data, a), t)
 same(move("0xa0", M.workspaceTarget(data, 2)), ['hl.dsp.window.move({ workspace = "2", follow = false, window = "address:0xa0" })'])

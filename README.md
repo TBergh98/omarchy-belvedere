@@ -8,6 +8,7 @@ a window, jump to it, or drag it to another workspace or monitor.
 
 - Open it with the mouse, the keyboard or the touchpad.
 - Each monitor shows its own workspaces. Windows can be dragged across monitors.
+- Drag a whole workspace between two others to put them in another order.
 - The tray at the bottom holds minimized windows, the scratchpad and the console.
 - Start typing to find a window by title, app or workspace.
 - It follows your Omarchy theme and language (English and Italian so far).
@@ -51,6 +52,11 @@ while a window is full screen. You can [move it or turn it off](#changing-the-co
 
 Click a window to go to it, or a workspace to open it. Drag a window onto another
 workspace to move it there, or onto a window in the same workspace to swap the two.
+
+To reorder workspaces, drag one by its number or any part not covered by a window, and
+drop it between two others. Its windows stay arranged as they were, and it keeps its
+layout; the workspaces it passes are renumbered. It stays on its own monitor.
+
 To close a window, point at it and click the ✕ in its corner, or middle-click it. Click the background or press `Esc` to leave.
 
 The shortcuts are mostly Omarchy's own, applied to the selected window:
@@ -65,13 +71,14 @@ The shortcuts are mostly Omarchy's own, applied to the selected window:
 | `Super + Shift + arrows` | Swap with the window in that direction |
 | `Super + Ctrl + Shift + ←` / `→` | Move to the previous or next workspace |
 | `Super + Ctrl + Shift + ↑` / `↓` | Move to the monitor above or below |
+| `Super + Shift + Alt + ←` / `→` | Move the workspace itself before the previous one or after the next |
 | `Super + 1` … `0` | Go to a workspace |
 | `Super + Shift + 1` … `0` | Move the window to a workspace |
 | `Super + M` | Minimize, or bring back |
 | `Super + S` | Open the scratchpad |
 | `Super + Alt + S` | Send to the scratchpad, or bring back |
 | `Super` + the key above `Tab` | Open the console; add `Shift` to send the window there |
-| `Super + Z` | Undo the last move or swap |
+| `Super + Z` | Undo the last move, swap or reorder |
 
 At the end of a row, `→` goes on to the next monitor, or to the **+** if there is none.
 `←` goes to a workspace on the row above, if one is further left, then to the next monitor.
@@ -79,7 +86,8 @@ At the end of a row, `→` goes on to the next monitor, or to the **+** if there
 
 In Omarchy, `Super + Ctrl + Shift + ←` / `→` moves a window to another monitor.
 Here it goes one workspace at a time, and carries on to the next monitor after the
-last one.
+last one. Likewise, `Super + Shift + Alt + ←` / `→` moves a workspace to another monitor
+in Omarchy, and along its own monitor here.
 
 ## Changing the shortcut
 
@@ -143,7 +151,8 @@ After removing it, also delete the lines you added to `bindings.lua`.
 ## Development
 
 `model.js` works out what to draw and which commands to send, and `match.js` does the
-search. Both are plain JavaScript, so their tests only need Node:
+search. Both are plain JavaScript, so their tests only need Node. `renumber.lua` runs
+inside Hyprland to reorder workspaces. To run the tests:
 
 ```bash
 node test/model.test.js

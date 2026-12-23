@@ -16,6 +16,7 @@ Rectangle {
   property bool dropping: false       // a dragged window would land here
   property bool carrying: false       // a window is being dragged somewhere
   property bool hovered: false
+  property bool lifted: false         // being carried
 
   readonly property color fg: Commons.Color.menu.text
   readonly property color accent: Commons.Color.accent
@@ -29,7 +30,7 @@ Rectangle {
   radius: Math.max(Style.cornerRadius, Style.space(8))
   // Dark enough to read on any wallpaper, with the wallpaper still showing.
   color: Util.alpha(Util.mix(Commons.Color.background, dropping ? accent : fg,
-    dropping ? 0.25 : (info.here ? 0.1 : 0.04) + (hovered || selected ? 0.05 : 0)), plus || tray ? 0.45 : 0.65)
+    dropping ? 0.25 : (info.here ? 0.1 : 0.04) + (hovered || selected ? 0.05 : 0)), lifted ? 0.92 : plus || tray ? 0.45 : 0.65)
   border.width: dropping || info.here ? 2 : 1
   border.color: dropping || info.here ? accent
     : info.active ? Util.alpha(accent, 0.55)

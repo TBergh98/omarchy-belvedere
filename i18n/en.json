@@ -8,5 +8,5 @@
   "tray.minimized": "Minimized",
   "tray.scratchpad": "Scratchpad",
   "tray.qconsole": "Console",
-  "hints": "Enter go  ·  Super+W close  ·  Super+Shift+arrows swap  ·  Super+Ctrl+Shift+←→ change workspace  ·  Super+M minimize  ·  Super+Alt+S scratchpad  ·  Super+Z undo"
+  "hints": "Enter go  ·  Super+W close  ·  Super+Shift+arrows swap  ·  Super+Ctrl+Shift+←→ change workspace  ·  Super+Shift+Alt+←→ reorder workspaces  ·  Super+M minimize  ·  Super+Alt+S scratchpad  ·  Super+Z undo"
 }

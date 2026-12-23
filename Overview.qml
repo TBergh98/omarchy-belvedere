@@ -11,7 +11,7 @@ import "match.js" as Match
 
 // Every open window, each monitor showing its own: a card per workspace, and a
 // tray for minimized windows and the scratchpad. Windows are dragged or sent by
-// key from one to another, across monitors too.
+// key from one to another, across monitors too, and workspaces into another order.
 //
 // model.js turns hyprctl's JSON into rectangles and commands; this file keeps
 // the state, draws the rectangles and handles input. All monitors share one
@@ -30,7 +30,7 @@ Item {
   property string query: ""
   property string selectedAddress: ""
   property string selectedCard: ""
-  property var undoStack: []            // [{ address, target }] or [{ address, swapped }]
+  property var undoStack: []            // [{ address, target }], [{ address, swapped }] or [{ renumbered }]
   property var added: ({})              // monitor -> slot up to which "+" added workspaces, until closed
 
   property string home: ""              // monitor with the keyboard
@@ -41,6 +41,9 @@ Item {
   property var dropCard: null           // card under it
   property string dropTile: ""          // window it would trade places with
   property var grab: null               // its tile when picked up, and where
+  property string dragCard: ""          // workspace being carried, on selectedView
+  property var dropGap: null            // where between the others it would go
+  readonly property bool dragging: dragAddress !== "" || dragCard !== ""
   property real dragX: 0                // pointer, in layout coordinates
   property real dragY: 0
 
@@ -134,7 +137,7 @@ Item {
 
   HotCorner {
     id: hotCorner
-    onPushed: if (!root.dragAddress && root.shell) root.shell.toggle("tbergh.belvedere", "{}")
+    onPushed: if (!root.dragging && root.shell) root.shell.toggle("tbergh.belvedere", "{}")
   }
 
   // ------------------------------------------------------------------- data
@@ -164,8 +167,8 @@ Item {
   function loaded(text) {
     var raw = null
     try { raw = JSON.parse(text) } catch (e) { console.warn("tbergh.belvedere: unreadable hyprctl output"); return }
-    // A picture that changes under a carried window would move its target.
-    if (root.dragAddress) { settle.restart(); return }
+    // A picture that changes under what is carried would move its target.
+    if (root.dragging) { settle.restart(); return }
     root.info = Model.read(raw, root.blocks)
     root.seeThrough = !!raw.blur && (raw.blur.bool === true || raw.blur.int === 1)
     var mon = Model.focusedMonitor(root.info)
@@ -186,7 +189,7 @@ Item {
     target: Hyprland
     enabled: root.opened
     function onRawEvent(event) {
-      if (/^(openwindow|closewindow|movewindow|createworkspace|destroyworkspace|moveworkspace|workspace|focusedmon|activespecial|monitor|changefloatingmode|fullscreen|togglegroup|moveintogroup|moveoutofgroup|windowtitle)/.test(event.name))
+      if (/^(openwindow|closewindow|movewindow|createworkspace|destroyworkspace|moveworkspace|changeworkspaceid|workspace|focusedmon|activespecial|monitor|changefloatingmode|fullscreen|togglegroup|moveintogroup|moveoutofgroup|windowtitle)/.test(event.name))
         settle.restart()
     }
   }
@@ -335,13 +338,35 @@ Item {
     settle.restart()
   }
 
+  // To another place among the workspaces of its monitor.
+  function reorder(view, key, index) {
+    var cards = Model.ownCards(root.viewNamed(view).scene)
+    var to = Model.reordering(cards.map(function(c) { return c.id }), cards.map(function(c) { return c.key }).indexOf(key), index)
+    if (to) root.renumber(to)
+  }
+  function reorderBy(step) {
+    var at = Model.ownCards(root.viewNamed(root.selectedView).scene).map(function(c) { return c.key }).indexOf(root.selectedCard)
+    if (at >= 0) root.reorder(root.selectedView, root.selectedCard, at + step)
+  }
+  function renumber(to, undoing) {
+    var commands = Model.renumberCommands(root.info, to, decodeURIComponent(String(Qt.resolvedUrl("renumber.lua")).replace(/^file:\/\//, "")))
+    if (!commands.length) return
+    if (!undoing) root.undoStack = root.undoStack.concat([{ renumbered: Model.inverse(to) }]).slice(-20)
+    root.run(commands)
+    root.info = Model.applyRenumber(root.info, to)
+    var id = Number(root.selectedCard.replace(/^ws:/, ""))
+    if (to[id]) root.selectedCard = Model.keyOf(to[id], "")
+    settle.restart()
+  }
+
   function undo() {
     var stack = root.undoStack.slice()
     while (stack.length) {
       var last = stack.pop()
-      if (!root.windowsByAddress[last.address]) continue
+      if (!last.renumbered && !root.windowsByAddress[last.address]) continue
       root.undoStack = stack
-      if (last.swapped) root.swap(last.address, last.swapped, true)
+      if (last.renumbered) root.renumber(last.renumbered, true)
+      else if (last.swapped) root.swap(last.address, last.swapped, true)
       else root.move(last.address, last.target, true)
       return
     }
@@ -376,12 +401,18 @@ Item {
     root.dropCard = null
     root.dropTile = ""
     root.grab = null
+    root.dragCard = ""
+    root.dropGap = null
   }
 
   function dragTo(x, y) {
     root.dragX = x
     root.dragY = y
     var v = root.viewAt(x, y)
+    if (root.dragCard) {
+      root.dropGap = v.name === root.selectedView ? Model.gapAt(v.scene, root.dragCard, x - v.x, y - v.y, Style.space(16)) : null
+      return
+    }
     root.dropCard = Model.cardAt(v.scene, x - v.x, y - v.y)
     var under = root.tileAt(v, x - v.x, y - v.y, root.dragAddress)
     root.dropTile = under && Model.canSwap(root.windowsByAddress[root.dragAddress], root.windowsByAddress[under]) ? under : ""
@@ -414,7 +445,7 @@ Item {
     var sel = root.selectedAddress, cards = root.viewNamed(root.selectedView).cards
     event.accepted = true
     if (k === Qt.Key_Escape) {
-      if (root.dragAddress) root.cancelDrag()
+      if (root.dragging) root.cancelDrag()
       else if (root.query) root.query = ""
       else root.dismiss()
     }
@@ -424,6 +455,9 @@ Item {
       else root.moveToMonitor(sel, arrow)
     }
     else if (arrow && sup && shift && !ctrl && !alt) root.swapToward(sel, arrow)
+    else if (arrow && sup && shift && alt && !ctrl) {
+      if (arrow === "left" || arrow === "right") root.reorderBy(arrow === "left" ? -1 : 1)
+    }
     else if (arrow && !shift && !ctrl && !alt) root.nav(arrow)
     else if (!sup && !shift && (k === Qt.Key_Return || k === Qt.Key_Enter)) {
       if (root.hits && !root.hits[sel]) return
@@ -470,6 +504,14 @@ Item {
       required property var modelData
       readonly property var view: root.viewNamed(modelData.name)
       readonly property bool main: root.home === modelData.name
+      // The workspace being carried, shrunk to show the others, by the point it
+      // was picked up at: { key, x, y, shrink, from }, from its card.
+      readonly property var carried: {
+        var c = root.dragCard && root.selectedView === view.name ? view.cards[root.dragCard] : null
+        if (!c || !root.grab) return null
+        var shrink = Math.min(1, Style.space(280) / c.w)
+        return { key: c.key, x: root.dragX - view.x - root.grab.x * shrink, y: root.dragY - view.y - root.grab.y * shrink, shrink: shrink, from: c }
+      }
 
       screen: modelData
       shown: root.opened && view.name !== ""
@@ -532,13 +574,14 @@ Item {
           z: 10
           hoverEnabled: true
           acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-          cursorShape: root.dragAddress ? Qt.ClosedHandCursor : hoverCard || hoverAddress ? Qt.PointingHandCursor : Qt.ArrowCursor
+          cursorShape: root.dragging ? Qt.ClosedHandCursor : hoverCard || hoverAddress ? Qt.PointingHandCursor : Qt.ArrowCursor
 
           property string hoverAddress: ""
           property string hoverCard: ""
           property bool hoverClose: false
           property string pressAddress: ""
           property bool pressClose: false
+          property string pressCard: ""
           property real pressX: 0
           property real pressY: 0
 
@@ -556,20 +599,30 @@ Item {
           // Closing a window moves others under a pointer that stays still.
           Connections {
             target: panel
-            function onViewChanged() { if (pointer.hoverAddress && !root.dragAddress) pointer.track(pointer.mouseX, pointer.mouseY) }
+            function onViewChanged() { if (pointer.hoverAddress && !root.dragging) pointer.track(pointer.mouseX, pointer.mouseY) }
           }
 
           // While a button is down the pointer stays with this surface, so a drag
           // onto another monitor arrives here with coordinates past the edge.
           onPositionChanged: function(mouse) {
             var x = mouse.x, y = mouse.y
-            if (root.dragAddress) { root.dragTo(panel.view.x + x, panel.view.y + y); return }
+            if (root.dragging) { root.dragTo(panel.view.x + x, panel.view.y + y); return }
             if (pressed && pressAddress && !pressClose && Math.abs(x - pressX) + Math.abs(y - pressY) > Style.space(8)) {
               var t = panel.view.tiles[pressAddress]
               if (!t) return
               root.select(pressAddress, panel.view.name)
               root.grab = { x: pressX - t.x, y: pressY - t.y, w: t.w, h: t.h, win: t.win }
               root.dragAddress = pressAddress
+              root.dragTo(panel.view.x + x, panel.view.y + y)
+              return
+            }
+            if (pressed && pressCard && Math.abs(x - pressX) + Math.abs(y - pressY) > Style.space(8)) {
+              var c = panel.view.cards[pressCard]
+              pressCard = ""
+              if (!c) return
+              root.selectCard(c.key, panel.view.name)
+              root.grab = { x: pressX - c.x, y: pressY - c.y }
+              root.dragCard = c.key
               root.dragTo(panel.view.x + x, panel.view.y + y)
               return
             }
@@ -580,11 +633,18 @@ Item {
           onPressed: function(mouse) {
             pressAddress = mouse.button === Qt.LeftButton ? tileAt(mouse.x, mouse.y) : ""
             pressClose = onClose(pressAddress, mouse.x, mouse.y)
+            var card = pressAddress || mouse.button !== Qt.LeftButton ? null : Model.cardAt(panel.view.scene, mouse.x, mouse.y)
+            pressCard = card && card.own ? card.key : ""
             pressX = mouse.x
             pressY = mouse.y
           }
           onCanceled: root.cancelDrag()
           onReleased: function(mouse) {
+            if (root.dragCard) {
+              if (root.dropGap) root.reorder(root.selectedView, root.dragCard, root.dropGap.index)
+              root.cancelDrag()
+              return
+            }
             if (root.dragAddress) {
               // Move first, so the window glides from the pointer to its place.
               if (root.dropTile) root.swap(root.dragAddress, root.dropTile)
@@ -672,6 +732,7 @@ Item {
 
           WorkspaceCard {
             required property string modelData
+            lifted: panel.carried !== null && panel.carried.key === modelData
             info: panel.view.cards[modelData] || { kind: "", label: "", x: 0, y: 0, w: 0, h: 0, count: 0 }
             title: tray ? root.trayName(modelData) : ""
             glyph: modelData === Model.MINIMIZED ? "󰖰" : modelData === Model.CONSOLE ? "󰆍" : "󰏌"
@@ -680,7 +741,26 @@ Item {
             hovered: pointer.hoverCard === modelData && pointer.hoverAddress === ""
             carrying: root.dragAddress !== ""
             dropping: !!root.dropCard && root.dropCard.key === modelData && root.dropCard.view === panel.view.name
+
+            x: lifted ? panel.carried.x : info.x
+            y: lifted ? panel.carried.y : info.y
+            z: lifted ? 5 : 0
+            scale: lifted ? panel.carried.shrink : 1
+            transformOrigin: Item.TopLeft
           }
+        }
+
+        // Where a carried workspace would go in.
+        Rectangle {
+          readonly property var gap: panel.carried ? root.dropGap : null
+          visible: gap !== null
+          x: gap ? gap.x - width / 2 : 0
+          y: gap ? gap.y : 0
+          z: 4
+          width: Style.space(4)
+          height: gap ? gap.h : 0
+          radius: width / 2
+          color: Commons.Color.accent
         }
 
         Repeater {
@@ -698,6 +778,7 @@ Item {
             readonly property var handle: root.opened ? root.toplevel(modelData) : null
             // Carried by the point it was picked up at, shrunk to show the cards.
             readonly property real shrink: lifted ? Math.min(1, Style.space(200) / root.grab.w) : 1
+            readonly property var ride: panel.carried && panel.view.tiles[modelData] && panel.view.tiles[modelData].card === panel.carried.key ? panel.carried : null   // on a carried workspace
             property bool ready: false
             Component.onCompleted: Qt.callLater(function() { tile.ready = true })
 
@@ -711,16 +792,19 @@ Item {
             selected: root.dropTile === modelData || (root.selectedAddress === modelData && (lifted || root.selectedView === panel.view.name))
             dimmed: root.hits !== null && !root.hits[modelData]
             lifted: root.dragAddress === modelData && !!root.grab
-            closeBox: pointer.hoverAddress === modelData && root.dragAddress === "" ? root.closeBoxOf({ x: 0, y: 0, w: place.w, h: place.h }) : null
+            closeBox: pointer.hoverAddress === modelData && !root.dragging ? root.closeBoxOf({ x: 0, y: 0, w: place.w, h: place.h }) : null
             closeHovered: pointer.hoverClose
 
-            x: lifted ? root.dragX - panel.view.x - root.grab.x * shrink : place.x
-            y: lifted ? root.dragY - panel.view.y - root.grab.y * shrink : place.y
+            x: ride ? ride.x + (place.x - ride.from.x) * ride.shrink : lifted ? root.dragX - panel.view.x - root.grab.x * shrink : place.x
+            y: ride ? ride.y + (place.y - ride.from.y) * ride.shrink : lifted ? root.dragY - panel.view.y - root.grab.y * shrink : place.y
             width: lifted ? root.grab.w * shrink : place.w
             height: lifted ? root.grab.h * shrink : place.h
-            z: lifted ? 9 : 1 + root.stackOf(win)
+            z: lifted ? 9 : (ride ? 6 : 1) + root.stackOf(win)
+            scale: ride ? ride.shrink : 1
+            transformOrigin: Item.TopLeft
 
-            readonly property bool glide: ready && panel.contentRevealed && !lifted
+            readonly property bool glide: ready && panel.contentRevealed && !lifted && !ride
+            Behavior on scale { enabled: tile.glide; NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
             Behavior on x { enabled: tile.glide; NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
             Behavior on y { enabled: tile.glide; NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
             Behavior on width { enabled: tile.ready && panel.contentRevealed; NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }

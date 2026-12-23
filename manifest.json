@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "tbergh.belvedere",
   "name": "Belvedere: window overview",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "author": "tbergh",
   "license": "MIT",
-  "description": "See every open window grouped by workspace, like Mission Control. Search, jump, or drag windows between workspaces and monitors.",
+  "description": "See every open window grouped by workspace, like Mission Control. Search, jump, drag windows between workspaces and monitors, or put the workspaces in another order.",
   "kinds": [
     "overlay",
     "service"

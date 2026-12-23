@@ -289,6 +289,69 @@ function applyMove(data, address, target) {
   return out
 }
 
+// ---------------------------------------------------------------- reordering
+//
+// A workspace changes place by trading numbers with those it passes, so its
+// windows keep their arrangement. to: old number -> new, both ways round.
+
+// Moving the workspace at one place among ids to another, or null if it is there.
+function reordering(ids, from, to) {
+  if (from === to || !(from >= 0 && from < ids.length) || !(to >= 0 && to < ids.length)) return null
+  var next = ids.slice(), out = {}
+  next.splice(to, 0, next.splice(from, 1)[0])
+  next.forEach(function(id, i) { if (id !== ids[i]) out[id] = ids[i] })
+  return out
+}
+function inverse(to) {
+  var out = {}
+  for (var id in to) out[to[id]] = Number(id)
+  return out
+}
+
+// script: the path of renumber.lua.
+function renumberCommands(data, to, script) {
+  if (!data.windows.some(function(w) { return to[w.workspaceId] })) return []
+  var pairs = Object.keys(to).map(function(id) { return "[" + Number(id) + "] = " + Number(to[id]) })
+  return ["function() dofile(" + JSON.stringify(script) + ")({ " + pairs.join(", ") + " }) end"]
+}
+
+function applyRenumber(data, to) {
+  function changed(o, id, name) {
+    var next = {}
+    for (var k in o) next[k] = o[k]
+    if (!to[o[id]]) return next
+    if (o[name] === String(o[id])) next[name] = String(to[o[id]])
+    next[id] = to[o[id]]
+    return next
+  }
+  return {
+    monitors: data.monitors.map(function(m) { return changed(m, "active", "activeName") }),
+    workspaces: data.workspaces.map(function(w) { return changed(w, "id", "name") }),
+    windows: data.windows.map(function(w) {
+      var next = changed(w, "workspaceId", "workspace")
+      next.origin = to[w.origin] || w.origin
+      return next
+    })
+  }
+}
+
+// The workspaces of a scene that can change places: the monitor's own.
+function ownCards(sc) { return sc.cards.filter(function(c) { return c.own }) }
+
+// Where a workspace carried to a point would go in: { index, x, y, h }, its new
+// place among ownCards and the line to draw there. Null where it is already, and
+// away from the workspaces.
+function gapAt(sc, key, x, y, gap) {
+  var cards = ownCards(sc), from = cards.map(function(c) { return c.key }).indexOf(key)
+  var near = least(cards, function(c) {
+    return Math.max(c.y - y, 0, y - c.y - c.h) * 1000 + Math.max(c.x - x, 0, x - c.x - c.w)
+  })
+  if (from < 0 || !near || y < near.y - gap || y > near.y + near.h + gap) return null
+  var after = x > near.x + near.w / 2, index = cards.indexOf(near) + (after ? 1 : 0)
+  if (index > from) index--
+  return index === from ? null : { index: index, x: after ? near.x + near.w + gap / 2 : near.x - gap / 2, y: near.y, h: near.h }
+}
+
 // ----------------------------------------------------------------- geometry
 
 function covered(a, b) {
@@ -422,7 +485,7 @@ function scene(data, o, name, added) {
     var card = {
       key: key, name: ws ? ws.name : String(id), id: id, monitor: mon.name, view: mon.name,
       kind: c.entry.plus ? "plus" : "workspace", label: blockOf(id) === mon.block ? String(slotOf(id)) : ws.name,
-      active: front, here: front && mon.focused,
+      active: front, here: front && mon.focused, own: !c.entry.plus && blockOf(id) === mon.block,
       x: c.x + o.x, y: c.y + dy, w: c.w, h: c.h, count: 0
     }
     if (ws) {
